@@ -13,7 +13,9 @@ export function createAuthRouter(
   jwtSecret: string = TokenManager.DEFAULT_SECRET,
 ): Router {
   const router = Router();
-  const guard = authGuard(jwtSecret);
+  const guard = authGuard(jwtSecret, (userId, sessionId) =>
+    authService.verifyAccessContext(userId, sessionId),
+  );
 
   router.post('/register', async (req: Request, res: Response, next: NextFunction) => {
     try {

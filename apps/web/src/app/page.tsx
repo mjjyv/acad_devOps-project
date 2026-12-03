@@ -119,32 +119,15 @@ function HomeFeedContent() {
     !effectiveQuery;
 
   return (
-    <AppShell>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-        {/* Feed Switcher & Sort Bar */}
-        <section
-          className="surface-card"
-          style={{
-            display: 'flex',
-            flexWrap: 'wrap',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: '10px',
-            padding: '10px 14px',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+    <AppShell layoutMode="feed">
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+        {/* Editorial Underline Feed Tabs & Minimalist Sort Strip */}
+        <section className="editorial-tabs" style={{ flexWrap: 'wrap' }}>
+          <div className="editorial-tab-list">
             <button
               type="button"
               onClick={() => switchTab('following')}
-              className={effectiveTab === 'following' ? 'btn-primary' : 'btn-ghost'}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '6px',
-                padding: '6px 12px',
-                fontSize: '13px',
-              }}
+              className={`editorial-tab-btn${effectiveTab === 'following' ? ' editorial-tab-btn--active' : ''}`}
             >
               <HomeIcon size={15} />
               <span>Home</span>
@@ -152,14 +135,7 @@ function HomeFeedContent() {
             <button
               type="button"
               onClick={() => switchTab('for_you')}
-              className={effectiveTab === 'for_you' ? 'btn-primary' : 'btn-ghost'}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '6px',
-                padding: '6px 12px',
-                fontSize: '13px',
-              }}
+              className={`editorial-tab-btn${effectiveTab === 'for_you' ? ' editorial-tab-btn--active' : ''}`}
             >
               <PopularIcon size={15} />
               <span>Popular</span>
@@ -172,9 +148,9 @@ function HomeFeedContent() {
               display: 'flex',
               alignItems: 'center',
               flexWrap: 'wrap',
-              gap: '4px',
+              gap: '2px',
               border: 'none',
-              padding: 0,
+              padding: '4px 0',
               margin: 0,
             }}
           >
@@ -185,15 +161,13 @@ function HomeFeedContent() {
                   key={opt.value}
                   type="button"
                   onClick={() => switchSort(opt.value)}
+                  className="btn-action"
                   style={{
-                    padding: '5px 10px',
-                    borderRadius: 'var(--radius-full)',
-                    border: active ? '1px solid var(--border-focus)' : '1px solid transparent',
-                    backgroundColor: active ? 'var(--bg-pill-hover)' : 'transparent',
-                    color: active ? 'var(--color-brand)' : 'var(--text-secondary)',
                     fontSize: '12px',
-                    fontWeight: active ? 700 : 500,
-                    cursor: 'pointer',
+                    padding: '4px 10px',
+                    backgroundColor: active ? 'var(--bg-pill)' : 'transparent',
+                    color: active ? 'var(--text-primary)' : 'var(--text-muted)',
+                    fontWeight: active ? 600 : 500,
                   }}
                 >
                   {opt.label}
@@ -205,12 +179,12 @@ function HomeFeedContent() {
 
         {effectiveQuery && (
           <div
-            className="surface-card"
             style={{
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
-              padding: '10px 14px',
+              padding: '12px 4px',
+              borderBottom: '1px solid var(--border-divider)',
               fontSize: '13px',
             }}
           >
@@ -229,13 +203,13 @@ function HomeFeedContent() {
 
         {/* Loading State */}
         {loading && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+          <div className="feed-stream">
             {[1, 2, 3].map((idx) => (
               <div
                 key={idx}
-                className="surface-card"
+                className="feed-stream-item"
                 style={{
-                  height: '132px',
+                  height: '124px',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
@@ -252,10 +226,10 @@ function HomeFeedContent() {
         {/* Error State */}
         {!loading && errorMsg && (
           <div
-            className="surface-card"
             role="alert"
             style={{
-              borderColor: 'var(--color-danger)',
+              padding: '24px 16px',
+              borderBottom: '1px solid var(--border-divider)',
               color: 'var(--color-danger)',
               display: 'flex',
               flexDirection: 'column',
@@ -275,10 +249,9 @@ function HomeFeedContent() {
         {/* Blank-User Home Empty-State */}
         {isBlankHomeEmpty && (
           <section
-            className="surface-card"
             data-testid="home-empty-state"
             style={{
-              padding: '32px 24px',
+              padding: '48px 20px',
               textAlign: 'center',
               display: 'flex',
               flexDirection: 'column',
@@ -286,7 +259,7 @@ function HomeFeedContent() {
               gap: '12px',
             }}
           >
-            <ExploreIcon size={32} />
+            <ExploreIcon size={32} style={{ color: 'var(--text-muted)' }} />
             <h1 style={{ fontSize: '18px', fontWeight: 700, color: 'var(--text-primary)' }}>
               {isAuthenticated
                 ? 'Bảng tin Home của bạn chưa có bài viết nào'
@@ -297,14 +270,14 @@ function HomeFeedContent() {
                 fontSize: '13.5px',
                 color: 'var(--text-secondary)',
                 maxWidth: '460px',
-                lineHeight: 1.5,
+                lineHeight: 1.55,
               }}
             >
               {isAuthenticated
                 ? 'Bạn chưa tham gia cộng đồng (Space) nào. Hãy khám phá các không gian học thuật và DevOps để cá nhân hóa bảng tin Home.'
                 : 'Chuyển sang tab Popular để đọc ngay các thảo luận công khai, hoặc khám phá danh sách Spaces theo chủ đề.'}
             </p>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', marginTop: '4px' }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', marginTop: '6px' }}>
               <Link
                 href="/explore"
                 className="btn-primary"
@@ -328,21 +301,29 @@ function HomeFeedContent() {
         {/* Generic Empty Popular / Search State */}
         {!loading && !errorMsg && threads.length === 0 && !isBlankHomeEmpty && (
           <section
-            className="surface-card"
-            style={{ padding: '28px 20px', textAlign: 'center', color: 'var(--text-secondary)' }}
+            style={{
+              padding: '44px 20px',
+              textAlign: 'center',
+              color: 'var(--text-secondary)',
+              fontSize: '14px',
+            }}
           >
             Không tìm thấy bài viết phù hợp.
           </section>
         )}
 
-        {/* Feed Post Cards */}
-        {!loading &&
-          !errorMsg &&
-          threads.map((thread) => <PostCard key={thread.id} thread={thread} />)}
+        {/* Hairline Feed Stream */}
+        {!loading && !errorMsg && threads.length > 0 && (
+          <div className="feed-stream">
+            {threads.map((thread) => (
+              <PostCard key={thread.id} thread={thread} />
+            ))}
+          </div>
+        )}
 
         {/* Cursor Pagination */}
         {!loading && nextCursor && (
-          <div style={{ display: 'flex', justifyContent: 'center', paddingTop: '6px' }}>
+          <div style={{ display: 'flex', justifyContent: 'center', paddingTop: '14px' }}>
             <button
               type="button"
               className="btn-ghost"

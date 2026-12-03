@@ -1,7 +1,10 @@
 import type { CommentTreeResponse, FlatCommentItem } from '@acad/contracts';
 import { LtreePathManager } from '../comments/ltree-path.js';
 import type { CommentEntity, ICommunityRepository } from '../repository/community-repository.js';
-import { InsufficientSpacePermissionError } from './space-service.js';
+import {
+  assertSpaceParticipationAllowed,
+  InsufficientSpacePermissionError,
+} from './space-service.js';
 import { assertSpaceMembershipIfPrivate } from './thread-mapper.js';
 
 export class CommentNotFoundError extends Error {
@@ -81,6 +84,11 @@ export class CommentService {
       thread.spaceIsPrivate,
       data.authorId,
     );
+
+    const space = await this.repo.findSpaceById(thread.spaceId);
+    if (space) {
+      await assertSpaceParticipationAllowed(this.repo, space, data.authorId);
+    }
 
     if (!data.parentId) {
       const rootIndex = await this.repo.countChildrenByParent(data.threadId, null);

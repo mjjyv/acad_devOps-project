@@ -1,7 +1,13 @@
 import { randomUUID } from 'node:crypto';
-import type { ChatChannelType, ChatRequestStatus } from '@acad/contracts';
+import type {
+  ChatChannelType,
+  ChatGroupInviteStatus,
+  ChatMemberRole,
+  ChatRequestStatus,
+} from '@acad/contracts';
 import type {
   ChatChannelEntity,
+  ChatGroupInviteEntity,
   ChatMemberEntity,
   ChatMessageEntity,
   ChatRequestEntity,
@@ -16,6 +22,7 @@ export class InMemoryChatRepository implements IChatRepository {
   private readonly members = new Map<string, ChatMemberEntity>();
   private readonly messages = new Map<string, ChatMessageEntity>();
   private readonly requests = new Map<string, ChatRequestEntity>();
+  private readonly groupInvites = new Map<string, ChatGroupInviteEntity>();
   private readonly users = new Map<string, ChatUserSummary>();
 
   public registerUser(user: ChatUserSummary): void {
@@ -68,12 +75,17 @@ export class InMemoryChatRepository implements IChatRepository {
     return result.sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime());
   }
 
-  public async addMember(channelId: string, userId: string): Promise<void> {
+  public async addMember(
+    channelId: string,
+    userId: string,
+    role: ChatMemberRole = 'MEMBER',
+  ): Promise<void> {
     const key = `${channelId}:${userId}`;
     if (!this.members.has(key)) {
       this.members.set(key, {
         channelId,
         userId,
+        role,
         lastReadMessageId: null,
         joinedAt: new Date(),
       });
@@ -279,6 +291,88 @@ export class InMemoryChatRepository implements IChatRepository {
 
   public async deleteChatRequest(id: string): Promise<boolean> {
     return this.requests.delete(id);
+  }
+
+  public async upsertGroupInvite(data: {
+    channelId: string;
+    inviterId: string;
+    inviteeId: string;
+  }): Promise<ChatGroupInviteEntity> {
+    const now = new Date();
+    for (const existing of this.groupInvites.values()) {
+      if (existing.channelId === data.channelId && existing.inviteeId === data.inviteeId) {
+        existing.inviterId = data.inviterId;
+        existing.status = 'PENDING';
+        existing.updatedAt = now;
+        return existing;
+      }
+    }
+    const invite: ChatGroupInviteEntity = {
+      id: randomUUID(),
+      channelId: data.channelId,
+      inviterId: data.inviterId,
+      inviteeId: data.inviteeId,
+      status: 'PENDING',
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.groupInvites.set(invite.id, invite);
+    return invite;
+  }
+
+  public async findGroupInviteById(id: string): Promise<ChatGroupInviteEntity | null> {
+    return this.groupInvites.get(id) ?? null;
+  }
+
+  public async findGroupInvite(
+    channelId: string,
+    inviteeId: string,
+  ): Promise<ChatGroupInviteEntity | null> {
+    for (const inv of this.groupInvites.values()) {
+      if (inv.channelId === channelId && inv.inviteeId === inviteeId) {
+        return inv;
+      }
+    }
+    return null;
+  }
+
+  public async updateGroupInviteStatus(
+    id: string,
+    status: ChatGroupInviteStatus,
+  ): Promise<ChatGroupInviteEntity | null> {
+    const inv = this.groupInvites.get(id);
+    if (!inv) return null;
+    inv.status = status;
+    inv.updatedAt = new Date();
+    return inv;
+  }
+
+  public async listPendingGroupInvitesForInvitee(
+    inviteeId: string,
+  ): Promise<ChatGroupInviteEntity[]> {
+    return Array.from(this.groupInvites.values())
+      .filter((i) => i.inviteeId === inviteeId && i.status === 'PENDING')
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+  }
+
+  public async listPendingGroupInvitesForInviter(
+    inviterId: string,
+  ): Promise<ChatGroupInviteEntity[]> {
+    return Array.from(this.groupInvites.values())
+      .filter((i) => i.inviterId === inviterId && i.status === 'PENDING')
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+  }
+
+  public async countPendingGroupInvites(channelId: string): Promise<number> {
+    let count = 0;
+    for (const i of this.groupInvites.values()) {
+      if (i.channelId === channelId && i.status === 'PENDING') count += 1;
+    }
+    return count;
+  }
+
+  public async deleteGroupInvite(id: string): Promise<boolean> {
+    return this.groupInvites.delete(id);
   }
 
   public async findUserById(userId: string): Promise<ChatUserSummary | null> {

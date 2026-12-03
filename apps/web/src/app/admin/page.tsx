@@ -180,26 +180,23 @@ function AdminConsoleContent() {
   ];
 
   return (
-    <AppShell hideRightRail wide>
+    <AppShell layoutMode="workspace">
       <div
         data-testid="admin-console-page"
         style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}
       >
         <section
-          className="surface-card"
           style={{
-            padding: '20px 24px',
+            paddingBottom: '16px',
+            borderBottom: '1px solid var(--border-divider)',
             display: 'flex',
             flexWrap: 'wrap',
             alignItems: 'center',
             justifyContent: 'space-between',
             gap: '14px',
-            background:
-              'linear-gradient(135deg, var(--bg-surface) 0%, rgba(99, 102, 241, 0.08) 100%)',
-            boxShadow: 'var(--shadow-card)',
           }}
         >
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
             <div
               style={{
                 display: 'flex',
@@ -208,11 +205,12 @@ function AdminConsoleContent() {
                 color: 'var(--color-brand-secondary)',
               }}
             >
-              <ShieldIcon size={22} />
+              <ShieldIcon size={21} />
               <h1
                 style={{
-                  fontSize: '21px',
+                  fontSize: '22px',
                   fontWeight: 800,
+                  letterSpacing: '-0.02em',
                   margin: 0,
                   color: 'var(--text-primary)',
                 }}
@@ -220,7 +218,7 @@ function AdminConsoleContent() {
                 Admin Console & Moderation Hub
               </h1>
             </div>
-            <p style={{ margin: 0, fontSize: '13.5px', color: 'var(--text-secondary)' }}>
+            <p style={{ margin: 0, fontSize: '13.5px', color: 'var(--text-muted)' }}>
               Điều phối báo cáo vi phạm, quản trị tài khoản, kiểm duyệt nội dung và truy vết Audit
               Logs bất biến.
             </p>
@@ -229,11 +227,10 @@ function AdminConsoleContent() {
           <span
             style={{
               fontSize: '12px',
-              fontWeight: 700,
-              padding: '6px 12px',
+              fontWeight: 600,
+              padding: '5px 12px',
               borderRadius: '999px',
-              backgroundColor: 'var(--bg-pill)',
-              border: '1px solid var(--border-subtle)',
+              backgroundColor: 'var(--color-brand-tint)',
               color: 'var(--color-brand-secondary)',
             }}
           >
@@ -241,38 +238,24 @@ function AdminConsoleContent() {
           </span>
         </section>
 
-        <nav
-          aria-label="Admin Console tabs"
-          style={{
-            display: 'flex',
-            flexWrap: 'wrap',
-            gap: '6px',
-            padding: '6px',
-            backgroundColor: 'var(--bg-surface)',
-            border: '1px solid var(--border-subtle)',
-            borderRadius: 'var(--radius-lg)',
-          }}
-        >
-          {tabs.map((tab) => {
-            const active = activeTab === tab.key;
-            return (
-              <button
-                key={tab.key}
-                type="button"
-                data-testid={`admin-tab-${tab.key}`}
-                onClick={() => handleTabChange(tab.key)}
-                className={active ? 'btn-primary' : 'btn-ghost'}
-                style={{
-                  fontSize: '13px',
-                  padding: '7px 14px',
-                  border: active ? undefined : '1px solid var(--border-subtle)',
-                }}
-              >
-                {tab.icon}
-                <span>{tab.label}</span>
-              </button>
-            );
-          })}
+        <nav aria-label="Admin Console tabs" className="editorial-tabs">
+          <div className="editorial-tab-list" style={{ flexWrap: 'wrap' }}>
+            {tabs.map((tab) => {
+              const active = activeTab === tab.key;
+              return (
+                <button
+                  key={tab.key}
+                  type="button"
+                  data-testid={`admin-tab-${tab.key}`}
+                  onClick={() => handleTabChange(tab.key)}
+                  className={`editorial-tab-btn${active ? ' editorial-tab-btn--active' : ''}`}
+                >
+                  {tab.icon}
+                  <span>{tab.label}</span>
+                </button>
+              );
+            })}
+          </div>
         </nav>
 
         {activeTab === 'overview' && (

@@ -1,4 +1,4 @@
-import type { ChatChannel, ChatMessage, ChatRequest } from '@acad/contracts';
+import type { ChatChannel, ChatGroupInvite, ChatMessage, ChatRequest } from '@acad/contracts';
 import { apiJson } from './client';
 
 export const ChatApi = {
@@ -63,6 +63,55 @@ export const ChatApi = {
     return apiJson<{ status: string }>(`/api/v1/chat/requests/${encodeURIComponent(requestId)}`, {
       method: 'DELETE',
     });
+  },
+
+  async getGroupInvites(direction: 'incoming' | 'sent' | 'all' = 'all'): Promise<{
+    invites: ChatGroupInvite[];
+    incoming?: ChatGroupInvite[];
+    sent?: ChatGroupInvite[];
+  }> {
+    return apiJson(`/api/v1/chat/group-invites?direction=${direction}`);
+  },
+
+  async respondGroupInvite(
+    inviteId: string,
+    status: 'ACCEPTED' | 'DECLINED' | 'BLOCKED',
+  ): Promise<{ invite: ChatGroupInvite; channel?: ChatChannel }> {
+    return apiJson(`/api/v1/chat/group-invites/${encodeURIComponent(inviteId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status }),
+    });
+  },
+
+  async cancelGroupInvite(inviteId: string): Promise<{ status: string }> {
+    return apiJson<{ status: string }>(
+      `/api/v1/chat/group-invites/${encodeURIComponent(inviteId)}`,
+      {
+        method: 'DELETE',
+      },
+    );
+  },
+
+  async inviteToGroup(
+    channelId: string,
+    memberIds: string[],
+  ): Promise<{ invites: ChatGroupInvite[] }> {
+    return apiJson<{ invites: ChatGroupInvite[] }>(
+      `/api/v1/chat/channels/${encodeURIComponent(channelId)}/invites`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ memberIds }),
+      },
+    );
+  },
+
+  async leaveChannel(channelId: string): Promise<{ status: string }> {
+    return apiJson<{ status: string }>(
+      `/api/v1/chat/channels/${encodeURIComponent(channelId)}/leave`,
+      {
+        method: 'POST',
+      },
+    );
   },
 
   async markChannelAsRead(channelId: string, messageId?: string): Promise<{ status: string }> {

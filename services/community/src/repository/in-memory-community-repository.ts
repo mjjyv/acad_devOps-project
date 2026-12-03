@@ -9,13 +9,21 @@ import {
   DuplicateSlugError,
   type FeedFilter,
   type ICommunityRepository,
+  type SpaceBanEntity,
+  type SpaceBanTypeDb,
   type SpaceEntity,
   type SpaceFlairEntity,
+  type SpaceJoinRequestEntity,
+  type SpaceJoinRequestStatusDb,
+  type SpaceMemberItemEntity,
   type SpaceMembershipEntity,
   type SpaceMembershipRoleDb,
+  type SpaceStatusDb,
   type SpaceTopicStats,
+  type SpaceVisibilityModeDb,
   type ThreadCountersEntity,
   type ThreadEntity,
+  type UserGateInfoEntity,
 } from './community-repository.js';
 
 /** High-speed isolated In-Memory Repository mirroring PostgreSQL 16 semantics for Unit Tests. */
@@ -31,9 +39,18 @@ export class InMemoryCommunityRepository implements ICommunityRepository {
   private readonly threadVotes = new Map<string, number>();
   private readonly commentVotes = new Map<string, number>();
   private readonly savedThreads = new Set<string>();
+  private readonly bans = new Map<string, SpaceBanEntity>();
+  private readonly joinRequests = new Map<string, SpaceJoinRequestEntity>();
   private readonly userInfo = new Map<
     string,
-    { username: string; avatarUrl: string | null; status: string }
+    {
+      username: string;
+      avatarUrl: string | null;
+      status: string;
+      karmaScore?: number;
+      createdAt?: string;
+      role?: string;
+    }
   >();
 
   public registerUserProfile(
@@ -41,8 +58,9 @@ export class InMemoryCommunityRepository implements ICommunityRepository {
     username: string,
     status = 'ACTIVE',
     avatarUrl: string | null = null,
+    extras?: { karmaScore?: number; createdAt?: string; role?: string },
   ): void {
-    this.userInfo.set(userId, { username, avatarUrl, status });
+    this.userInfo.set(userId, { username, avatarUrl, status, ...extras });
   }
 
   public async createSpace(data: {
@@ -55,6 +73,7 @@ export class InMemoryCommunityRepository implements ICommunityRepository {
     rules?: Array<{ title: string; description: string }>;
     creatorId: string;
     isPrivate?: boolean;
+    visibilityMode?: SpaceVisibilityModeDb;
   }): Promise<SpaceEntity> {
     const slugLower = data.slug.toLowerCase();
     for (const s of this.spaces.values()) {
@@ -63,6 +82,8 @@ export class InMemoryCommunityRepository implements ICommunityRepository {
       }
     }
 
+    const visibilityMode: SpaceVisibilityModeDb =
+      data.visibilityMode ?? (data.isPrivate ? 'PRIVATE' : 'PUBLIC');
     const now = new Date().toISOString();
     const space: SpaceEntity = {
       id: randomUUID(),
@@ -73,7 +94,15 @@ export class InMemoryCommunityRepository implements ICommunityRepository {
       iconUrl: data.iconUrl ?? null,
       bannerUrl: data.bannerUrl ?? null,
       rules: data.rules ?? [],
-      isPrivate: Boolean(data.isPrivate),
+      isPrivate: visibilityMode === 'PRIVATE',
+      visibilityMode,
+      status: 'ACTIVE',
+      requireFlair: false,
+      allowedThreadTypes: ['TEXT', 'LINK', 'MEDIA'],
+      minKarmaToPost: 0,
+      minAccountAgeDaysToPost: 0,
+      bannedKeywords: [],
+      joinQuestions: [],
       creatorId: data.creatorId,
       memberCount: 1,
       threadCount: 0,
@@ -108,11 +137,16 @@ export class InMemoryCommunityRepository implements ICommunityRepository {
     offset?: number;
     topic?: string;
     q?: string;
+    joinedUserId?: string;
   }): Promise<SpaceEntity[]> {
     const limit = options?.limit ?? 20;
     const offset = options?.offset ?? 0;
     let items = Array.from(this.spaces.values());
 
+    if (options?.joinedUserId) {
+      const uid = options.joinedUserId;
+      items = items.filter((s) => this.memberships.has(`${s.id}:${uid}`));
+    }
     if (options?.topic?.trim()) {
       const targetTopic = options.topic.trim();
       items = items.filter((s) => s.topic === targetTopic);
@@ -180,6 +214,254 @@ export class InMemoryCommunityRepository implements ICommunityRepository {
     userId: string,
   ): Promise<SpaceMembershipEntity | null> {
     return this.memberships.get(`${spaceId}:${userId}`) ?? null;
+  }
+
+  public async updateSpace(
+    spaceId: string,
+    data: {
+      name?: string | undefined;
+      topic?: string | undefined;
+      description?: string | null | undefined;
+      iconUrl?: string | null | undefined;
+      bannerUrl?: string | null | undefined;
+      rules?: Array<{ title: string; description: string }> | undefined;
+      isPrivate?: boolean | undefined;
+      visibilityMode?: SpaceVisibilityModeDb | undefined;
+      status?: SpaceStatusDb | undefined;
+      requireFlair?: boolean | undefined;
+      allowedThreadTypes?: Array<'TEXT' | 'LINK' | 'MEDIA'> | undefined;
+      minKarmaToPost?: number | undefined;
+      minAccountAgeDaysToPost?: number | undefined;
+      bannedKeywords?: string[] | undefined;
+      joinQuestions?: string[] | undefined;
+    },
+  ): Promise<SpaceEntity | null> {
+    const s = this.spaces.get(spaceId);
+    if (!s) return null;
+    if (data.name !== undefined) s.name = data.name;
+    if (data.topic !== undefined) s.topic = data.topic;
+    if (data.description !== undefined) s.description = data.description;
+    if (data.iconUrl !== undefined) s.iconUrl = data.iconUrl;
+    if (data.bannerUrl !== undefined) s.bannerUrl = data.bannerUrl;
+    if (data.rules !== undefined) s.rules = data.rules;
+    if (data.visibilityMode !== undefined) {
+      s.visibilityMode = data.visibilityMode;
+      s.isPrivate = data.visibilityMode === 'PRIVATE';
+    } else if (data.isPrivate !== undefined) {
+      s.isPrivate = data.isPrivate;
+      s.visibilityMode = data.isPrivate ? 'PRIVATE' : 'PUBLIC';
+    }
+    if (data.status !== undefined) s.status = data.status;
+    if (data.requireFlair !== undefined) s.requireFlair = data.requireFlair;
+    if (data.allowedThreadTypes !== undefined) s.allowedThreadTypes = data.allowedThreadTypes;
+    if (data.minKarmaToPost !== undefined) s.minKarmaToPost = data.minKarmaToPost;
+    if (data.minAccountAgeDaysToPost !== undefined) {
+      s.minAccountAgeDaysToPost = data.minAccountAgeDaysToPost;
+    }
+    if (data.bannedKeywords !== undefined) s.bannedKeywords = data.bannedKeywords;
+    if (data.joinQuestions !== undefined) s.joinQuestions = data.joinQuestions;
+    s.updatedAt = new Date().toISOString();
+    return { ...s };
+  }
+
+  public async countUserCreatedSpaces(userId: string): Promise<number> {
+    let cnt = 0;
+    for (const s of this.spaces.values()) {
+      if (s.creatorId === userId) cnt += 1;
+    }
+    return cnt;
+  }
+
+  public async getUserGateInfo(userId: string): Promise<UserGateInfoEntity | null> {
+    const info = this.userInfo.get(userId);
+    if (!info) {
+      return {
+        id: userId,
+        username: `user_${userId.slice(0, 6)}`,
+        avatarUrl: null,
+        role: 'USER',
+        karmaScore: 0,
+        createdAt: new Date(Date.now() - 365 * 86400_000).toISOString(),
+      };
+    }
+    return {
+      id: userId,
+      username: info.username,
+      avatarUrl: info.avatarUrl,
+      role: info.role ?? 'USER',
+      karmaScore: info.karmaScore ?? 0,
+      createdAt: info.createdAt ?? new Date(Date.now() - 365 * 86400_000).toISOString(),
+    };
+  }
+
+  public async listSpaceMembers(
+    spaceId: string,
+    limit = 50,
+    offset = 0,
+  ): Promise<SpaceMemberItemEntity[]> {
+    const items: SpaceMemberItemEntity[] = [];
+    for (const m of this.memberships.values()) {
+      if (m.spaceId === spaceId) {
+        const u = this.userInfo.get(m.userId);
+        items.push({
+          userId: m.userId,
+          username: u?.username ?? `user_${m.userId.slice(0, 6)}`,
+          avatarUrl: u?.avatarUrl ?? null,
+          role: m.role,
+          joinedAt: m.joinedAt,
+        });
+      }
+    }
+    return items.slice(offset, offset + limit);
+  }
+
+  public async updateMembershipRole(
+    spaceId: string,
+    userId: string,
+    role: 'MEMBER' | 'MODERATOR',
+  ): Promise<SpaceMembershipEntity | null> {
+    const key = `${spaceId}:${userId}`;
+    const existing = this.memberships.get(key);
+    if (!existing) return null;
+    existing.role = role;
+    return { ...existing };
+  }
+
+  public async transferOwnership(
+    spaceId: string,
+    oldCreatorId: string,
+    newCreatorId: string,
+  ): Promise<void> {
+    const space = this.spaces.get(spaceId);
+    if (!space) return;
+    const oldMem = this.memberships.get(`${spaceId}:${oldCreatorId}`);
+    if (oldMem) oldMem.role = 'MODERATOR';
+    const newMem = this.memberships.get(`${spaceId}:${newCreatorId}`);
+    if (newMem) {
+      newMem.role = 'CREATOR';
+    } else {
+      await this.joinSpace(spaceId, newCreatorId, 'CREATOR');
+    }
+    space.creatorId = newCreatorId;
+  }
+
+  public async upsertSpaceBan(data: {
+    spaceId: string;
+    userId: string;
+    banType: SpaceBanTypeDb;
+    reason: string;
+    expiresAt: string | null;
+    bannedBy: string;
+  }): Promise<SpaceBanEntity> {
+    const u = this.userInfo.get(data.userId);
+    const ban: SpaceBanEntity = {
+      id: randomUUID(),
+      spaceId: data.spaceId,
+      userId: data.userId,
+      username: u?.username ?? `user_${data.userId.slice(0, 6)}`,
+      banType: data.banType,
+      reason: data.reason,
+      expiresAt: data.expiresAt,
+      bannedBy: data.bannedBy,
+      createdAt: new Date().toISOString(),
+    };
+    this.bans.set(`${data.spaceId}:${data.userId}`, ban);
+    if (data.banType === 'BANNED') {
+      await this.leaveSpace(data.spaceId, data.userId);
+    }
+    return { ...ban };
+  }
+
+  public async removeSpaceBan(spaceId: string, userId: string): Promise<boolean> {
+    return this.bans.delete(`${spaceId}:${userId}`);
+  }
+
+  public async getActiveSpaceBan(spaceId: string, userId: string): Promise<SpaceBanEntity | null> {
+    const ban = this.bans.get(`${spaceId}:${userId}`);
+    if (!ban) return null;
+    if (ban.expiresAt && new Date(ban.expiresAt).getTime() <= Date.now()) {
+      return null;
+    }
+    return { ...ban };
+  }
+
+  public async listSpaceBans(spaceId: string): Promise<SpaceBanEntity[]> {
+    const now = Date.now();
+    return Array.from(this.bans.values()).filter(
+      (b) => b.spaceId === spaceId && (!b.expiresAt || new Date(b.expiresAt).getTime() > now),
+    );
+  }
+
+  public async createJoinRequest(data: {
+    spaceId: string;
+    userId: string;
+    answers: string[];
+  }): Promise<SpaceJoinRequestEntity> {
+    const existing = await this.getPendingJoinRequest(data.spaceId, data.userId);
+    const now = new Date().toISOString();
+    if (existing) {
+      const updated = { ...existing, answers: data.answers, updatedAt: now };
+      this.joinRequests.set(updated.id, updated);
+      return { ...updated };
+    }
+    const u = this.userInfo.get(data.userId);
+    const item: SpaceJoinRequestEntity = {
+      id: randomUUID(),
+      spaceId: data.spaceId,
+      userId: data.userId,
+      username: u?.username ?? `user_${data.userId.slice(0, 6)}`,
+      avatarUrl: u?.avatarUrl ?? null,
+      answers: data.answers,
+      status: 'PENDING',
+      reviewedBy: null,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.joinRequests.set(item.id, item);
+    return { ...item };
+  }
+
+  public async getPendingJoinRequest(
+    spaceId: string,
+    userId: string,
+  ): Promise<SpaceJoinRequestEntity | null> {
+    for (const r of this.joinRequests.values()) {
+      if (r.spaceId === spaceId && r.userId === userId && r.status === 'PENDING') {
+        return { ...r };
+      }
+    }
+    return null;
+  }
+
+  public async findJoinRequestById(requestId: string): Promise<SpaceJoinRequestEntity | null> {
+    const r = this.joinRequests.get(requestId);
+    return r ? { ...r } : null;
+  }
+
+  public async listJoinRequests(
+    spaceId: string,
+    status: SpaceJoinRequestStatusDb = 'PENDING',
+  ): Promise<SpaceJoinRequestEntity[]> {
+    return Array.from(this.joinRequests.values()).filter(
+      (r) => r.spaceId === spaceId && r.status === status,
+    );
+  }
+
+  public async reviewJoinRequest(
+    requestId: string,
+    status: 'APPROVED' | 'REJECTED',
+    reviewedBy: string,
+  ): Promise<SpaceJoinRequestEntity | null> {
+    const req = this.joinRequests.get(requestId);
+    if (!req) return null;
+    if (req.status !== 'PENDING') return null;
+    req.status = status;
+    req.reviewedBy = reviewedBy;
+    req.updatedAt = new Date().toISOString();
+    if (status === 'APPROVED') {
+      await this.joinSpace(req.spaceId, req.userId, 'MEMBER');
+    }
+    return { ...req };
   }
 
   public async createFlair(spaceId: string, data: CreateFlairRepoData): Promise<SpaceFlairEntity> {
@@ -306,6 +588,31 @@ export class InMemoryCommunityRepository implements ICommunityRepository {
       if (t.slug === slug) return this.enrichThread(t);
     }
     return null;
+  }
+
+  public async setThreadPinned(threadId: string, isPinned: boolean): Promise<boolean> {
+    const t = this.threads.get(threadId);
+    if (!t) return false;
+    t.isPinned = isPinned;
+    t.updatedAt = new Date().toISOString();
+    return true;
+  }
+
+  public async setThreadLocked(threadId: string, isLocked: boolean): Promise<boolean> {
+    const t = this.threads.get(threadId);
+    if (!t) return false;
+    t.isLocked = isLocked;
+    t.updatedAt = new Date().toISOString();
+    return true;
+  }
+
+  public async deleteThread(threadId: string): Promise<boolean> {
+    const t = this.threads.get(threadId);
+    if (!t) return false;
+    this.threads.delete(threadId);
+    const s = this.spaces.get(t.spaceId);
+    if (s && s.threadCount > 0) s.threadCount -= 1;
+    return true;
   }
 
   public async listThreadsBySpace(

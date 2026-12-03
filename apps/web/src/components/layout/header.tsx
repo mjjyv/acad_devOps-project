@@ -10,6 +10,7 @@ import { SessionsModal } from '../auth/sessions-modal';
 import { UserMenuDropdown } from '../auth/user-menu-dropdown';
 import {
   ChatBubbleIcon,
+  CloseIcon,
   MenuIcon,
   MoonIcon,
   PlusIcon,
@@ -35,6 +36,19 @@ export function Header() {
   const { unreadTotal } = useChat();
   const [sessionsModalOpen, setSessionsModalOpen] = useState(false);
 
+  const spaceRouteMatch = pathname.match(/^\/s\/([^/]+)/);
+  const currentSpaceSlug = spaceRouteMatch?.[1] ? decodeURIComponent(spaceRouteMatch[1]) : '';
+  const prevSpaceSlugRef = useRef(currentSpaceSlug);
+  const [scopeClearedSlug, setScopeClearedSlug] = useState<string | null>(null);
+  const isSpaceScoped = Boolean(currentSpaceSlug && scopeClearedSlug !== currentSpaceSlug);
+
+  useEffect(() => {
+    if (prevSpaceSlugRef.current !== currentSpaceSlug) {
+      prevSpaceSlugRef.current = currentSpaceSlug;
+      setScopeClearedSlug(null);
+    }
+  }, [currentSpaceSlug]);
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -52,6 +66,14 @@ export function Header() {
   const handleSearch = (e: FormEvent) => {
     e.preventDefault();
     const trimmed = searchQuery.trim();
+    if (isSpaceScoped && currentSpaceSlug) {
+      router.push(
+        trimmed
+          ? `/s/${encodeURIComponent(currentSpaceSlug)}?q=${encodeURIComponent(trimmed)}`
+          : `/s/${encodeURIComponent(currentSpaceSlug)}`,
+      );
+      return;
+    }
     router.push(trimmed ? `/?tab=for_you&q=${encodeURIComponent(trimmed)}` : '/?tab=for_you');
   };
 
@@ -71,6 +93,10 @@ export function Header() {
       setChatWidgetState(chatWidgetState === 'docked' ? 'closed' : 'docked');
     }
   };
+
+  const submitHref = currentSpaceSlug
+    ? `/submit?space=${encodeURIComponent(currentSpaceSlug)}`
+    : '/submit';
 
   return (
     <>
@@ -95,12 +121,13 @@ export function Header() {
               textDecoration: 'none',
             }}
           >
-            <SynapseLogo size={30} />
+            <SynapseLogo size={28} />
             <span
+              className="header-brand-text"
               style={{
-                fontSize: '17px',
+                fontSize: '16px',
                 fontWeight: 900,
-                letterSpacing: '0.05em',
+                letterSpacing: '0.06em',
                 color: 'var(--text-primary)',
               }}
             >
@@ -109,67 +136,98 @@ export function Header() {
           </Link>
         </div>
 
-        <form
-          onSubmit={handleSearch}
-          style={{
-            flex: 1,
-            maxWidth: '460px',
-            position: 'relative',
-            display: 'flex',
-            alignItems: 'center',
-          }}
-        >
-          <SearchIcon
-            size={16}
-            style={{
-              position: 'absolute',
-              left: '12px',
-              color: 'var(--text-muted)',
-              pointerEvents: 'none',
-            }}
-          />
+        <form onSubmit={handleSearch} className="header-search-form">
+          <SearchIcon size={15} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
+          {isSpaceScoped && currentSpaceSlug && (
+            <span
+              data-testid="search-scope-chip"
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '4px',
+                padding: '2px 8px',
+                borderRadius: 'var(--radius-full)',
+                backgroundColor: 'var(--bg-pill-hover)',
+                color: 'var(--text-primary)',
+                fontSize: '12px',
+                fontWeight: 600,
+                flexShrink: 0,
+              }}
+            >
+              <span>s/{currentSpaceSlug}</span>
+              <button
+                type="button"
+                aria-label="Xóa phạm vi Space"
+                onClick={() => setScopeClearedSlug(currentSpaceSlug)}
+                style={{
+                  background: 'none',
+                  border: 'none',
+                  color: 'var(--text-secondary)',
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  padding: 0,
+                }}
+              >
+                <CloseIcon size={12} />
+              </button>
+            </span>
+          )}
           <input
             ref={searchInputRef}
             type="search"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Tìm bài viết hoặc nhấn / ..."
-            className="input-field"
+            placeholder={
+              isSpaceScoped && currentSpaceSlug
+                ? `Tìm trong s/${currentSpaceSlug}...`
+                : 'Tìm bài viết hoặc nhấn / ...'
+            }
             style={{
-              paddingLeft: '36px',
-              paddingTop: '7px',
-              paddingBottom: '7px',
-              borderRadius: 'var(--radius-full)',
-              fontSize: '13px',
+              width: '100%',
+              background: 'transparent',
+              border: 'none',
+              outline: 'none',
+              color: 'var(--text-primary)',
+              fontSize: '13.5px',
+              padding: '4px 2px',
             }}
           />
         </form>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
           <button
             type="button"
             onClick={toggleTheme}
             aria-label="Đổi chế độ giao diện sáng/tối"
-            className="btn-ghost"
-            style={{ padding: '6px 8px' }}
+            className="btn-action"
+            style={{ padding: '7px' }}
           >
-            {theme === 'dark' ? <SunIcon size={16} /> : <MoonIcon size={16} />}
+            {theme === 'dark' ? <SunIcon size={17} /> : <MoonIcon size={17} />}
           </button>
 
-          <Link href="/submit" className="btn-ghost" style={{ padding: '6px 12px' }}>
+          <Link
+            href={submitHref}
+            aria-label="Đăng bài"
+            className="btn-ghost header-submit-btn"
+            style={{
+              padding: '6px 12px',
+              borderColor: 'var(--border-divider)',
+              color: 'var(--text-primary)',
+            }}
+          >
             <PlusIcon size={15} />
-            <span>Đăng bài</span>
+            <span className="header-submit-label">Đăng bài</span>
           </Link>
 
           <Link
             href="/chat"
             onClick={handleChatClick}
             aria-label="Tin nhắn Realtime"
-            className="btn-ghost"
+            className="btn-action"
             data-testid="header-chat-btn"
-            style={{ padding: '6px 10px', position: 'relative' }}
+            style={{ padding: '7px', position: 'relative' }}
           >
-            <ChatBubbleIcon size={16} />
+            <ChatBubbleIcon size={17} />
             {unreadTotal > 0 && (
               <span
                 style={{

@@ -1,8 +1,14 @@
-import type { ChatChannelType, ChatRequestStatus } from '@acad/contracts';
+import type {
+  ChatChannelType,
+  ChatGroupInviteStatus,
+  ChatMemberRole,
+  ChatRequestStatus,
+} from '@acad/contracts';
 import type pg from 'pg';
 import {
   type ChatChannelEntity,
   ChatDatabaseError,
+  type ChatGroupInviteEntity,
   type ChatMemberEntity,
   type ChatMessageEntity,
   type ChatRequestEntity,
@@ -55,6 +61,18 @@ export class PostgresChatRepository implements IChatRepository {
       channelId: row.channel_id ? String(row.channel_id) : null,
       initialMessage: String(row.initial_message),
       status: row.status as ChatRequestStatus,
+      createdAt: new Date(String(row.created_at)),
+      updatedAt: new Date(String(row.updated_at)),
+    };
+  }
+
+  private mapGroupInviteRow(row: Record<string, unknown>): ChatGroupInviteEntity {
+    return {
+      id: String(row.id),
+      channelId: String(row.channel_id),
+      inviterId: String(row.inviter_id),
+      inviteeId: String(row.invitee_id),
+      status: row.status as ChatGroupInviteStatus,
       createdAt: new Date(String(row.created_at)),
       updatedAt: new Date(String(row.updated_at)),
     };
@@ -125,13 +143,17 @@ export class PostgresChatRepository implements IChatRepository {
     }
   }
 
-  public async addMember(channelId: string, userId: string): Promise<void> {
+  public async addMember(
+    channelId: string,
+    userId: string,
+    role: ChatMemberRole = 'MEMBER',
+  ): Promise<void> {
     try {
       await this.pool.query(
-        `INSERT INTO chat_members (channel_id, user_id)
-         VALUES ($1, $2)
+        `INSERT INTO chat_members (channel_id, user_id, role)
+         VALUES ($1, $2, $3)
          ON CONFLICT (channel_id, user_id) DO NOTHING;`,
-        [channelId, userId],
+        [channelId, userId, role],
       );
     } catch (err) {
       throw new ChatDatabaseError('Lỗi thêm thành viên phòng chat', err);
@@ -170,6 +192,7 @@ export class PostgresChatRepository implements IChatRepository {
       return res.rows.map((r) => ({
         channelId: String(r.channel_id),
         userId: String(r.user_id),
+        role: (r.role ? String(r.role) : 'MEMBER') as ChatMemberRole,
         lastReadMessageId: r.last_read_message_id ? String(r.last_read_message_id) : null,
         joinedAt: new Date(String(r.joined_at)),
       }));
@@ -441,6 +464,129 @@ export class PostgresChatRepository implements IChatRepository {
       return (res.rowCount ?? 0) > 0;
     } catch (err) {
       throw new ChatDatabaseError('Lỗi hủy yêu cầu chat', err);
+    }
+  }
+
+  public async upsertGroupInvite(data: {
+    channelId: string;
+    inviterId: string;
+    inviteeId: string;
+  }): Promise<ChatGroupInviteEntity> {
+    try {
+      const res = await this.pool.query(
+        `INSERT INTO chat_group_invites (channel_id, inviter_id, invitee_id, status)
+         VALUES ($1, $2, $3, 'PENDING')
+         ON CONFLICT (channel_id, invitee_id) DO UPDATE
+           SET inviter_id = EXCLUDED.inviter_id,
+               status = 'PENDING',
+               updated_at = NOW()
+         RETURNING *;`,
+        [data.channelId, data.inviterId, data.inviteeId],
+      );
+      return this.mapGroupInviteRow(res.rows[0]);
+    } catch (err) {
+      throw new ChatDatabaseError('Lỗi tạo lời mời nhóm chat', err);
+    }
+  }
+
+  public async findGroupInviteById(id: string): Promise<ChatGroupInviteEntity | null> {
+    if (!isUuid(id)) return null;
+    try {
+      const res = await this.pool.query('SELECT * FROM chat_group_invites WHERE id = $1 LIMIT 1;', [
+        id,
+      ]);
+      return res.rows[0] ? this.mapGroupInviteRow(res.rows[0]) : null;
+    } catch (err) {
+      throw new ChatDatabaseError('Lỗi tìm lời mời nhóm theo id', err);
+    }
+  }
+
+  public async findGroupInvite(
+    channelId: string,
+    inviteeId: string,
+  ): Promise<ChatGroupInviteEntity | null> {
+    if (!isUuid(channelId) || !isUuid(inviteeId)) return null;
+    try {
+      const res = await this.pool.query(
+        'SELECT * FROM chat_group_invites WHERE channel_id = $1 AND invitee_id = $2 LIMIT 1;',
+        [channelId, inviteeId],
+      );
+      return res.rows[0] ? this.mapGroupInviteRow(res.rows[0]) : null;
+    } catch (err) {
+      throw new ChatDatabaseError('Lỗi kiểm tra lời mời nhóm', err);
+    }
+  }
+
+  public async updateGroupInviteStatus(
+    id: string,
+    status: ChatGroupInviteStatus,
+  ): Promise<ChatGroupInviteEntity | null> {
+    try {
+      const res = await this.pool.query(
+        `UPDATE chat_group_invites
+         SET status = $2, updated_at = NOW()
+         WHERE id = $1
+         RETURNING *;`,
+        [id, status],
+      );
+      return res.rows[0] ? this.mapGroupInviteRow(res.rows[0]) : null;
+    } catch (err) {
+      throw new ChatDatabaseError('Lỗi cập nhật trạng thái lời mời nhóm', err);
+    }
+  }
+
+  public async listPendingGroupInvitesForInvitee(
+    inviteeId: string,
+  ): Promise<ChatGroupInviteEntity[]> {
+    try {
+      const res = await this.pool.query(
+        `SELECT * FROM chat_group_invites
+         WHERE invitee_id = $1 AND status = 'PENDING'
+         ORDER BY created_at DESC;`,
+        [inviteeId],
+      );
+      return res.rows.map((r) => this.mapGroupInviteRow(r));
+    } catch (err) {
+      throw new ChatDatabaseError('Lỗi liệt kê lời mời nhóm nhận được', err);
+    }
+  }
+
+  public async listPendingGroupInvitesForInviter(
+    inviterId: string,
+  ): Promise<ChatGroupInviteEntity[]> {
+    try {
+      const res = await this.pool.query(
+        `SELECT * FROM chat_group_invites
+         WHERE inviter_id = $1 AND status = 'PENDING'
+         ORDER BY created_at DESC;`,
+        [inviterId],
+      );
+      return res.rows.map((r) => this.mapGroupInviteRow(r));
+    } catch (err) {
+      throw new ChatDatabaseError('Lỗi liệt kê lời mời nhóm đã gửi', err);
+    }
+  }
+
+  public async countPendingGroupInvites(channelId: string): Promise<number> {
+    if (!isUuid(channelId)) return 0;
+    try {
+      const res = await this.pool.query(
+        `SELECT COUNT(*)::int AS cnt FROM chat_group_invites WHERE channel_id = $1 AND status = 'PENDING';`,
+        [channelId],
+      );
+      return Number.parseInt(String(res.rows[0]?.cnt ?? 0), 10);
+    } catch (err) {
+      throw new ChatDatabaseError('Lỗi đếm lời mời nhóm đang chờ', err);
+    }
+  }
+
+  public async deleteGroupInvite(id: string): Promise<boolean> {
+    if (!isUuid(id)) return false;
+    try {
+      const res = await this.pool.query('DELETE FROM chat_group_invites WHERE id = $1;', [id]);
+      return (res.rowCount ?? 0) > 0;
+    } catch (err) {
+      throw new ChatDatabaseError('Lỗi hủy lời mời nhóm', err);
     }
   }
 

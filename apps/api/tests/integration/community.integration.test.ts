@@ -227,5 +227,63 @@ describe('Real PostgreSQL 16 + Redis 7 Integration Tests (Phase B2 + B3 Communit
     );
     expect(commentCountCheck.rows[0].t_cnt).toBe(8);
     expect(commentCountCheck.rows[0].tc_cnt).toBe(8);
+
+    // 5. Wave S2 Space Governance on real PostgreSQL 16 (PATCH config, banned keywords, MUTED/BANNED, RESTRICTED join request, MOD inline pin)
+    const govPatch = await request(app)
+      .patch(`/api/v1/spaces/${spaceSlug}`)
+      .set('Authorization', `Bearer ${tokenA}`)
+      .send({
+        visibilityMode: 'RESTRICTED',
+        bannedKeywords: ['blocked_kw_pg'],
+        joinQuestions: ['Role check?'],
+      });
+    expect(govPatch.status).toBe(200);
+    expect(govPatch.body.visibilityMode).toBe('RESTRICTED');
+
+    // User A bans/mutes check on non-member & User B leaves then requests to re-join RESTRICTED
+    await request(app)
+      .post(`/api/v1/spaces/${spaceSlug}/leave`)
+      .set('Authorization', `Bearer ${tokenB}`);
+
+    // Non-member cannot post in RESTRICTED
+    const deniedPost = await request(app)
+      .post(`/api/v1/spaces/${spaceSlug}/threads`)
+      .set('Authorization', `Bearer ${tokenB}`)
+      .send({ title: 'Unauthorized Restricted Post', threadType: 'TEXT' });
+    expect(deniedPost.status).toBe(403);
+
+    // Join Request -> Approve
+    const jrCreate = await request(app)
+      .post(`/api/v1/spaces/${spaceSlug}/join-requests`)
+      .set('Authorization', `Bearer ${tokenB}`)
+      .send({ answers: ['Platform engineer'] });
+    expect(jrCreate.status).toBe(201);
+
+    const jrReview = await request(app)
+      .patch(`/api/v1/spaces/${spaceSlug}/join-requests/${jrCreate.body.request.id as string}`)
+      .set('Authorization', `Bearer ${tokenA}`)
+      .send({ status: 'APPROVED' });
+    expect(jrReview.status).toBe(200);
+
+    // Promote B to MODERATOR -> B pins thread inside Space
+    const rolePromote = await request(app)
+      .patch(`/api/v1/spaces/${spaceSlug}/members/${userBId}/role`)
+      .set('Authorization', `Bearer ${tokenA}`)
+      .send({ role: 'MODERATOR' });
+    expect(rolePromote.status).toBe(200);
+
+    const modPin = await request(app)
+      .patch(`/api/v1/spaces/${spaceSlug}/threads/${threadId}/pin`)
+      .set('Authorization', `Bearer ${tokenB}`)
+      .send({ value: true });
+    expect(modPin.status).toBe(200);
+    expect(modPin.body.isPinned).toBe(true);
+
+    // Verify banned keyword rejection
+    const bannedPost = await request(app)
+      .post(`/api/v1/spaces/${spaceSlug}/threads`)
+      .set('Authorization', `Bearer ${tokenB}`)
+      .send({ title: 'Contains blocked_kw_pg inside title', threadType: 'TEXT' });
+    expect(bannedPost.status).toBe(403);
   });
 });

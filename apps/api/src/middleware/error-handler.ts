@@ -9,11 +9,14 @@ import {
 import {
   CannotChatWithSelfError,
   CannotCreateSoloGroupError,
+  CannotLeaveDirectChannelError,
   ChatChannelNotFoundError,
   ChatDatabaseError,
   ChatRequestNotFoundError,
   DuplicateChatRequestError,
+  GroupInviteNotFoundError,
   NotChannelMemberError,
+  NotGroupAdminError,
   ParentMessageNotFoundError,
   RecipientNotFoundError,
   UserBlockedError,
@@ -25,6 +28,7 @@ import {
   DuplicateSlugError,
   InsufficientSpacePermissionError,
   InvalidMediaFileError,
+  SpaceJoinRequestNotFoundError,
   SpaceNotFoundError,
   TargetNotFoundError,
   ThreadLockedError,
@@ -64,6 +68,7 @@ function isBadRequestError(err: unknown): err is Error {
   return (
     err instanceof CannotChatWithSelfError ||
     err instanceof CannotCreateSoloGroupError ||
+    err instanceof CannotLeaveDirectChannelError ||
     err instanceof InvalidReportActionError ||
     err instanceof InvalidMediaFileError
   );
@@ -83,6 +88,7 @@ function isForbiddenError(err: unknown): err is Error {
     err instanceof InsufficientSpacePermissionError ||
     err instanceof ThreadLockedError ||
     err instanceof NotChannelMemberError ||
+    err instanceof NotGroupAdminError ||
     err instanceof UserBlockedError ||
     err instanceof UnauthorizedAdminActionError
   );
@@ -91,11 +97,13 @@ function isForbiddenError(err: unknown): err is Error {
 function isNotFoundError(err: unknown): err is Error {
   return (
     err instanceof SpaceNotFoundError ||
+    err instanceof SpaceJoinRequestNotFoundError ||
     err instanceof ThreadNotFoundError ||
     err instanceof CommentNotFoundError ||
     err instanceof TargetNotFoundError ||
     err instanceof ChatChannelNotFoundError ||
     err instanceof ChatRequestNotFoundError ||
+    err instanceof GroupInviteNotFoundError ||
     err instanceof ParentMessageNotFoundError ||
     err instanceof RecipientNotFoundError ||
     err instanceof ReportNotFoundError ||

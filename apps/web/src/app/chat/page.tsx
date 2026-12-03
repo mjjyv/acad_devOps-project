@@ -87,28 +87,15 @@ function ChatContent() {
   }
 
   return (
-    <AppShell hideRightRail wide>
-      <div
-        data-testid="chat-full-page"
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'minmax(300px, 350px) 1fr',
-          height: 'calc(100vh - var(--header-height) - 36px)',
-          minHeight: '580px',
-          backgroundColor: 'var(--bg-surface)',
-          border: '1px solid var(--border-subtle)',
-          borderRadius: 'var(--radius-xl)',
-          overflow: 'hidden',
-          boxShadow: 'var(--shadow-card)',
-        }}
-      >
+    <AppShell layoutMode="workspace">
+      <div data-testid="chat-full-page" className="chat-workspace-grid">
         {/* Left Column: Channels List */}
         <div
           style={{
             height: '100%',
             overflow: 'hidden',
-            borderRight: '1px solid var(--border-subtle)',
-            backgroundColor: 'var(--bg-surface)',
+            borderRight: '1px solid var(--border-divider)',
+            backgroundColor: 'var(--bg-canvas)',
           }}
         >
           <ChatChannelList />
@@ -120,7 +107,7 @@ function ChatContent() {
             height: '100%',
             overflow: 'hidden',
             position: 'relative',
-            backgroundColor: 'var(--bg-subtle)',
+            backgroundColor: 'var(--bg-canvas)',
           }}
         >
           {selectedChannelId ? (

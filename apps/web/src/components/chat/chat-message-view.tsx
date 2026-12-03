@@ -1,6 +1,6 @@
 'use client';
 
-import type { ChatAttachment, ChatMessage } from '@acad/contracts';
+import type { ChatAttachment, ChatMessage, PublicUserProfile } from '@acad/contracts';
 import {
   type ChangeEvent,
   type FormEvent,
@@ -9,12 +9,12 @@ import {
   useRef,
   useState,
 } from 'react';
-import { extractApiErrorMessage } from '@/lib/api/client';
+import { extractApiErrorMessage, getApiClient } from '@/lib/api/client';
 import { CommunityApi, resolveRenderableMediaUrl } from '@/lib/api/community';
 import { useAuth } from '@/lib/auth/auth-context';
 import { useChat } from '@/lib/chat/chat-context';
 import { useUI } from '@/lib/store/ui-context';
-import { CloseIcon, ImageIcon } from '../ui/icons';
+import { CloseIcon, ImageIcon, PlusIcon } from '../ui/icons';
 
 interface ChatMessageViewProps {
   onClose?: () => void;
@@ -33,6 +33,8 @@ export function ChatMessageView({ onClose }: ChatMessageViewProps) {
     sendTyping,
     typingUsers,
     onlineMap,
+    inviteToGroup,
+    leaveChannel,
   } = useChat();
 
   const [inputText, setInputText] = useState('');
@@ -43,14 +45,53 @@ export function ChatMessageView({ onClose }: ChatMessageViewProps) {
   const [pendingAttachments, setPendingAttachments] = useState<ChatAttachment[]>([]);
   const [uploadingImage, setUploadingImage] = useState(false);
 
-  const scrollRef = useRef<HTMLDivElement>(null);
+  // Group management (Invite / Leave)
+  const [inviteOpen, setInviteOpen] = useState(false);
+  const [inviteQuery, setInviteQuery] = useState('');
+  const [inviteCandidates, setInviteCandidates] = useState<PublicUserProfile[]>([]);
+  const [invitingUserId, setInvitingUserId] = useState<string | null>(null);
+  const [leavingGroup, setLeavingGroup] = useState(false);
 
-  // Auto-scroll to bottom on new messages
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const isLoadingMoreRef = useRef(false);
+  const prevScrollHeightRef = useRef(0);
+
+  const messageCount = messages.length;
+
+  // Scroll behavior: preserve scroll offset on older-message prepend, otherwise scroll to bottom
   useEffect(() => {
-    if (messages.length >= 0 && scrollRef.current) {
-      scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+    const el = scrollRef.current;
+    if (!el || messageCount < 0) return;
+    if (isLoadingMoreRef.current) {
+      el.scrollTop = el.scrollHeight - prevScrollHeightRef.current;
+      isLoadingMoreRef.current = false;
+      return;
     }
-  }, [messages.length]);
+    el.scrollTop = el.scrollHeight;
+  }, [messageCount]);
+
+  useEffect(() => {
+    const clean = inviteQuery.trim();
+    if (!inviteOpen || !clean) {
+      setInviteCandidates([]);
+      return;
+    }
+    let active = true;
+    const timer = setTimeout(async () => {
+      try {
+        const users = await getApiClient().searchUsers(clean, 8);
+        if (active) {
+          setInviteCandidates(users.filter((u) => u.id !== user?.id));
+        }
+      } catch {
+        if (active) setInviteCandidates([]);
+      }
+    }, 250);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [inviteOpen, inviteQuery, user?.id]);
 
   if (!selectedChannel) {
     return (
@@ -76,7 +117,16 @@ export function ChatMessageView({ onClose }: ChatMessageViewProps) {
   }
 
   const isDirect = selectedChannel.type === 'DIRECT';
-  const isRecipientOnline = Boolean(onlineMap[selectedChannel.creatorId]);
+  const peerId =
+    isDirect && selectedChannel.otherMember
+      ? selectedChannel.otherMember.id
+      : selectedChannel.creatorId;
+  const isRecipientOnline = Boolean(onlineMap[peerId]);
+  const canManageGroupInvites =
+    !isDirect &&
+    (selectedChannel.myRole === 'OWNER' ||
+      selectedChannel.myRole === 'ADMIN' ||
+      selectedChannel.creatorId === user?.id);
 
   const handleInputChange = (e: ChangeEvent<HTMLTextAreaElement>) => {
     setInputText(e.target.value);
@@ -148,7 +198,46 @@ export function ChatMessageView({ onClose }: ChatMessageViewProps) {
     }
   };
 
-  const channelTitle = selectedChannel.name || `Hội thoại #${selectedChannel.id.slice(0, 6)}`;
+  const channelTitle =
+    selectedChannel.name ||
+    (isDirect && selectedChannel.otherMember?.username
+      ? `u/${selectedChannel.otherMember.username}`
+      : `Hội thoại #${selectedChannel.id.slice(0, 6)}`);
+
+  const handleLoadOlder = () => {
+    if (scrollRef.current) {
+      isLoadingMoreRef.current = true;
+      prevScrollHeightRef.current = scrollRef.current.scrollHeight;
+    }
+    void loadMoreMessages();
+  };
+
+  const handleInviteMember = async (targetUser: PublicUserProfile) => {
+    try {
+      setInvitingUserId(targetUser.id);
+      await inviteToGroup(selectedChannel.id, [targetUser.id]);
+      showToast(`Đã gửi lời mời vào nhóm cho u/${targetUser.username}`, 'success');
+      setInviteQuery('');
+      setInviteCandidates([]);
+      setInviteOpen(false);
+    } catch (err) {
+      showToast(extractApiErrorMessage(err, 'Không thể gửi lời mời vào nhóm'), 'error');
+    } finally {
+      setInvitingUserId(null);
+    }
+  };
+
+  const handleLeaveGroup = async () => {
+    try {
+      setLeavingGroup(true);
+      await leaveChannel(selectedChannel.id);
+      showToast('Bạn đã rời khỏi nhóm chat', 'info');
+    } catch (err) {
+      showToast(extractApiErrorMessage(err, 'Không thể rời khỏi nhóm'), 'error');
+    } finally {
+      setLeavingGroup(false);
+    }
+  };
 
   return (
     <div
@@ -225,18 +314,83 @@ export function ChatMessageView({ onClose }: ChatMessageViewProps) {
           </div>
         </div>
 
-        {onClose && (
-          <button
-            type="button"
-            className="btn-ghost"
-            onClick={onClose}
-            aria-label="Đóng cuộc trò chuyện"
-            style={{ padding: '6px' }}
-          >
-            <CloseIcon size={16} />
-          </button>
-        )}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+          {!isDirect && canManageGroupInvites && (
+            <button
+              type="button"
+              data-testid="group-invite-toggle-btn"
+              className="btn-ghost"
+              onClick={() => setInviteOpen((v) => !v)}
+              style={{ padding: '4px 10px', fontSize: '12px' }}
+            >
+              <PlusIcon size={13} />
+              <span>Mời thêm</span>
+            </button>
+          )}
+          {!isDirect && (
+            <button
+              type="button"
+              data-testid="leave-group-btn"
+              className="btn-ghost"
+              disabled={leavingGroup}
+              onClick={() => void handleLeaveGroup()}
+              style={{ padding: '4px 10px', fontSize: '12px', color: 'var(--color-danger)' }}
+            >
+              {leavingGroup ? 'Đang rời...' : 'Rời nhóm'}
+            </button>
+          )}
+          {onClose && (
+            <button
+              type="button"
+              className="btn-ghost"
+              onClick={onClose}
+              aria-label="Đóng cuộc trò chuyện"
+              style={{ padding: '6px' }}
+            >
+              <CloseIcon size={16} />
+            </button>
+          )}
+        </div>
       </div>
+
+      {/* Inline Group Invite Bar */}
+      {!isDirect && inviteOpen && (
+        <div
+          style={{
+            padding: '10px 16px',
+            borderBottom: '1px solid var(--border-subtle)',
+            backgroundColor: 'var(--bg-subtle)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '8px',
+          }}
+        >
+          <input
+            type="text"
+            value={inviteQuery}
+            onChange={(e) => setInviteQuery(e.target.value)}
+            placeholder="Tìm username để gửi lời mời tham gia nhóm..."
+            className="input-field"
+            style={{ fontSize: '12.5px', padding: '6px 10px' }}
+          />
+          {inviteCandidates.length > 0 && (
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+              {inviteCandidates.map((cand) => (
+                <button
+                  key={cand.id}
+                  type="button"
+                  disabled={invitingUserId === cand.id}
+                  onClick={() => void handleInviteMember(cand)}
+                  className="btn-primary"
+                  style={{ padding: '4px 10px', fontSize: '12px' }}
+                >
+                  + Mời u/{cand.username}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Message List Scroll Area */}
       <div
@@ -256,7 +410,7 @@ export function ChatMessageView({ onClose }: ChatMessageViewProps) {
             <button
               type="button"
               disabled={loadingMessages}
-              onClick={() => void loadMoreMessages()}
+              onClick={handleLoadOlder}
               className="btn-ghost"
               style={{ fontSize: '11.5px', padding: '4px 10px' }}
             >
@@ -289,15 +443,14 @@ export function ChatMessageView({ onClose }: ChatMessageViewProps) {
                 style={{
                   maxWidth: '72%',
                   padding: '10px 14px',
-                  borderRadius: '14px',
-                  borderBottomRightRadius: isMine ? '4px' : '14px',
-                  borderBottomLeftRadius: !isMine ? '4px' : '14px',
-                  backgroundColor: isMine ? 'var(--color-brand)' : 'var(--bg-surface)',
+                  borderRadius: '16px',
+                  borderBottomRightRadius: isMine ? '4px' : '16px',
+                  borderBottomLeftRadius: !isMine ? '4px' : '16px',
+                  backgroundColor: isMine ? 'var(--color-brand)' : 'var(--bg-subtle)',
                   color: isMine ? 'var(--text-inverse)' : 'var(--text-primary)',
-                  border: isMine ? '1px solid transparent' : '1px solid var(--border-subtle)',
-                  boxShadow: 'var(--shadow-sm)',
-                  fontSize: '13.5px',
-                  lineHeight: 1.5,
+                  border: 'none',
+                  fontSize: '14px',
+                  lineHeight: 1.52,
                   wordBreak: 'break-word',
                   whiteSpace: 'pre-wrap',
                 }}
@@ -512,21 +665,19 @@ export function ChatMessageView({ onClose }: ChatMessageViewProps) {
         onSubmit={handleSendSubmit}
         style={{
           padding: '12px 16px',
-          borderTop: '1px solid var(--border-subtle)',
-          backgroundColor: 'var(--bg-surface)',
+          borderTop: '1px solid var(--border-divider)',
+          backgroundColor: 'var(--bg-canvas)',
           display: 'flex',
           alignItems: 'center',
-          gap: '10px',
+          gap: '8px',
         }}
       >
         <label
+          className="btn-action"
           style={{
             cursor: 'pointer',
             padding: '8px',
-            borderRadius: 'var(--radius-md)',
-            backgroundColor: 'var(--bg-subtle)',
-            border: '1px solid var(--border-subtle)',
-            color: uploadingImage ? 'var(--color-brand)' : 'var(--text-secondary)',
+            color: uploadingImage ? 'var(--color-brand)' : 'var(--text-muted)',
             display: 'inline-flex',
             alignItems: 'center',
             justifyContent: 'center',

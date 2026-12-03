@@ -8,6 +8,7 @@ import { CommunityApi } from '@/lib/api/community';
 import { useAuth } from '@/lib/auth/auth-context';
 import { useUI } from '@/lib/store/ui-context';
 import { ArrowDownIcon, ArrowUpIcon, FlagIcon } from '../ui/icons';
+import { MarkdownContent } from '../ui/markdown-content';
 
 interface CommentNodeProps {
   comment: FlatCommentItem;
@@ -46,7 +47,8 @@ export function CommentNode({
   const [deleting, setDeleting] = useState(false);
 
   const isOwnComment = Boolean(user && user.id === comment.author.id);
-  const indentPx = Math.max(0, Math.min(comment.depth, 8) - 1) * 20;
+  const indentPx = Math.max(0, Math.min(comment.depth, 8) - 1) * 18;
+  const isRoot = comment.depth === 1;
   const textContent = getCommentText(comment);
 
   const handleVote = (direction: VoteDirection) => {
@@ -99,16 +101,12 @@ export function CommentNode({
     <div
       data-testid={`comment-node-${comment.id}`}
       data-depth={comment.depth}
+      className={
+        isRoot ? 'comment-root-node comment-thread-row' : 'comment-thread-row comment-thread-line'
+      }
       style={{
         marginLeft: `${indentPx}px`,
-        paddingLeft: '12px',
-        borderLeft:
-          comment.depth > 1 ? '2px solid var(--border-subtle)' : '2px solid var(--border-focus)',
-        paddingTop: '8px',
-        paddingBottom: '8px',
-        display: 'flex',
-        flexDirection: 'column',
-        gap: '6px',
+        paddingBottom: '6px',
       }}
     >
       {/* Header row */}
@@ -117,26 +115,24 @@ export function CommentNode({
           display: 'flex',
           alignItems: 'center',
           flexWrap: 'wrap',
-          gap: '8px',
-          fontSize: '12px',
-          color: 'var(--text-secondary)',
+          gap: '7px',
+          fontSize: '12.5px',
+          color: 'var(--text-muted)',
         }}
       >
         <button
           type="button"
           onClick={() => onToggleCollapse(comment.path)}
           aria-label={isCollapsed ? 'Mở rộng nhánh bình luận' : 'Thu gọn nhánh bình luận'}
+          className="btn-action"
           style={{
-            background: 'var(--bg-pill)',
-            border: '1px solid var(--border-subtle)',
-            borderRadius: 'var(--radius-sm)',
-            color: 'var(--text-secondary)',
-            fontSize: '11px',
-            padding: '1px 6px',
-            cursor: 'pointer',
+            padding: '1px 5px',
+            fontSize: '11.5px',
+            fontFamily: 'var(--font-mono)',
+            color: 'var(--text-muted)',
           }}
         >
-          {isCollapsed ? `[+ mở nhánh]` : '[-]'}
+          {isCollapsed ? '[+ mở nhánh]' : '[−]'}
         </button>
 
         {comment.isDeleted ? (
@@ -144,22 +140,22 @@ export function CommentNode({
         ) : (
           <Link
             href={`/u/${comment.author.username}`}
-            style={{ fontWeight: 700, color: 'var(--color-brand)', textDecoration: 'none' }}
+            style={{ fontWeight: 600, color: 'var(--text-primary)', textDecoration: 'none' }}
           >
             u/{comment.author.username}
           </Link>
         )}
 
-        <span>•</span>
-        <span style={{ color: 'var(--text-muted)' }}>Tầng {comment.depth}</span>
+        <span>·</span>
+        <span style={{ fontSize: '11.5px', color: 'var(--text-muted)' }}>Tầng {comment.depth}</span>
 
         {(comment.depth >= 8 || comment.isCappedAtMaxDepth) && (
           <span
             style={{
               padding: '1px 7px',
               borderRadius: 'var(--radius-full)',
-              backgroundColor: 'var(--bg-pill)',
-              color: 'var(--color-brand)',
+              backgroundColor: 'var(--color-brand-tint)',
+              color: 'var(--color-brand-secondary)',
               fontSize: '11px',
               fontWeight: 600,
             }}
@@ -169,8 +165,8 @@ export function CommentNode({
           </span>
         )}
 
-        <span>•</span>
-        <span style={{ color: 'var(--text-muted)' }}>
+        <span>·</span>
+        <span style={{ fontSize: '11.5px', color: 'var(--text-muted)' }}>
           {new Date(comment.createdAt).toLocaleString()}
         </span>
       </div>
@@ -183,55 +179,39 @@ export function CommentNode({
               [Bình luận đã bị tác giả xóa]
             </p>
           ) : (
-            <p
-              style={{
-                fontSize: '14px',
-                color: 'var(--text-primary)',
-                lineHeight: 1.55,
-                whiteSpace: 'pre-wrap',
-                wordBreak: 'break-word',
-              }}
-            >
-              {textContent}
-            </p>
+            <MarkdownContent content={textContent} />
           )}
 
-          {/* Action bar */}
+          {/* Monochrome Action bar */}
           {!comment.isDeleted && (
-            <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
-              <div
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '2px',
-                  backgroundColor: 'var(--bg-pill)',
-                  borderRadius: 'var(--radius-full)',
-                  padding: '1px 6px',
-                }}
-              >
+            <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '4px' }}>
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: '1px' }}>
                 <button
                   type="button"
                   disabled={busyVote}
                   onClick={() => handleVote(1)}
                   aria-label="Upvote bình luận"
+                  className="btn-action"
                   style={{
-                    background: 'transparent',
-                    border: 'none',
-                    cursor: 'pointer',
-                    padding: '3px',
-                    color: userVote === 1 ? 'var(--color-upvote)' : 'var(--text-secondary)',
-                    display: 'inline-flex',
+                    padding: '3px 5px',
+                    color: userVote === 1 ? 'var(--color-upvote)' : 'var(--text-muted)',
                   }}
                 >
-                  <ArrowUpIcon size={13} />
+                  <ArrowUpIcon size={14} />
                 </button>
                 <span
                   data-testid={`comment-score-${comment.id}`}
                   style={{
                     fontSize: '12px',
-                    fontWeight: 700,
-                    minWidth: '18px',
+                    fontWeight: 600,
+                    minWidth: '16px',
                     textAlign: 'center',
+                    color:
+                      userVote === 1
+                        ? 'var(--color-upvote)'
+                        : userVote === -1
+                          ? 'var(--color-downvote)'
+                          : 'var(--text-secondary)',
                   }}
                 >
                   {netScore}
@@ -241,16 +221,13 @@ export function CommentNode({
                   disabled={busyVote}
                   onClick={() => handleVote(-1)}
                   aria-label="Downvote bình luận"
+                  className="btn-action"
                   style={{
-                    background: 'transparent',
-                    border: 'none',
-                    cursor: 'pointer',
-                    padding: '3px',
-                    color: userVote === -1 ? 'var(--color-downvote)' : 'var(--text-secondary)',
-                    display: 'inline-flex',
+                    padding: '3px 5px',
+                    color: userVote === -1 ? 'var(--color-downvote)' : 'var(--text-muted)',
                   }}
                 >
-                  <ArrowDownIcon size={13} />
+                  <ArrowDownIcon size={14} />
                 </button>
               </div>
 
@@ -263,15 +240,8 @@ export function CommentNode({
                       'Đăng nhập để trả lời bình luận',
                     )
                   }
-                  style={{
-                    background: 'transparent',
-                    border: 'none',
-                    color: 'var(--text-secondary)',
-                    fontSize: '12px',
-                    fontWeight: 600,
-                    cursor: 'pointer',
-                    padding: '3px 6px',
-                  }}
+                  className="btn-action"
+                  style={{ fontSize: '12px' }}
                 >
                   {replyOpen ? 'Đóng trả lời' : 'Trả lời'}
                 </button>
@@ -282,15 +252,8 @@ export function CommentNode({
                   type="button"
                   disabled={deleting}
                   onClick={() => void handleDelete()}
-                  style={{
-                    background: 'transparent',
-                    border: 'none',
-                    color: 'var(--color-danger)',
-                    fontSize: '12px',
-                    fontWeight: 600,
-                    cursor: 'pointer',
-                    padding: '3px 6px',
-                  }}
+                  className="btn-action"
+                  style={{ fontSize: '12px', color: 'var(--color-danger)' }}
                 >
                   {deleting ? 'Đang xóa...' : 'Xóa'}
                 </button>
@@ -301,17 +264,8 @@ export function CommentNode({
                 onClick={() =>
                   requireAuth(() => onOpenReport(comment.id), 'Đăng nhập để báo cáo bình luận')
                 }
-                style={{
-                  background: 'transparent',
-                  border: 'none',
-                  color: 'var(--text-muted)',
-                  fontSize: '12px',
-                  cursor: 'pointer',
-                  padding: '3px 6px',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '4px',
-                }}
+                className="btn-action"
+                style={{ fontSize: '12px' }}
               >
                 <FlagIcon size={12} />
                 <span>Báo cáo</span>

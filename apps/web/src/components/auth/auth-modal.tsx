@@ -3,7 +3,8 @@
 import { HttpError } from '@acad/auth-client';
 import { type FormEvent, useEffect, useState } from 'react';
 import { useAuth } from '@/lib/auth/auth-context';
-import { CloseIcon } from '../ui/icons';
+import { CloseIcon, SynapseLogo } from '../ui/icons';
+import { PasswordInput } from './password-input';
 
 function formatApiError(err: unknown): string {
   if (err instanceof HttpError) {
@@ -77,22 +78,34 @@ export function AuthModal() {
         className="surface-card"
         style={{
           width: '100%',
-          maxWidth: '420px',
+          maxWidth: '430px',
+          borderRadius: 'var(--radius-xl)',
+          padding: '28px 24px',
           boxShadow: 'var(--shadow-floating)',
           display: 'flex',
           flexDirection: 'column',
-          gap: '16px',
+          gap: '18px',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <div>
-            <h2 style={{ fontSize: '18px', fontWeight: 700, color: 'var(--text-primary)' }}>
-              {authModalTitle || (mode === 'login' ? 'Đăng nhập SYNAPSE' : 'Tạo tài khoản mới')}
-            </h2>
-            <p style={{ fontSize: '12px', color: 'var(--text-secondary)', marginTop: '2px' }}>
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'flex-start',
+            justifyContent: 'space-between',
+            gap: '12px',
+          }}
+        >
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <SynapseLogo size={26} />
+              <h2 style={{ fontSize: '20px', fontWeight: 800, color: 'var(--text-primary)' }}>
+                {authModalTitle || (mode === 'login' ? 'Đăng nhập' : 'Đăng ký SYNAPSE')}
+              </h2>
+            </div>
+            <p style={{ fontSize: '12.5px', color: 'var(--text-secondary)', lineHeight: 1.45 }}>
               {mode === 'login'
-                ? 'Xác thực Scrypt & Phiên bảo mật 2 tầng'
-                : 'Trải nghiệm diễn đàn kiến trúc & DevOps thực thụ'}
+                ? 'Xác thực Scrypt & Phiên bảo mật 2 tầng trên SYNAPSE'
+                : 'Tham gia thảo luận kiến trúc & DevOps thực thụ'}
             </p>
           </div>
           <button
@@ -106,29 +119,31 @@ export function AuthModal() {
           </button>
         </div>
 
-        <div style={{ display: 'flex', gap: '8px' }}>
-          <button
-            type="button"
-            onClick={() => {
-              setMode('login');
-              setErrorMsg(null);
-            }}
-            className={mode === 'login' ? 'btn-primary' : 'btn-ghost'}
-            style={{ flex: 1 }}
-          >
-            Đăng nhập
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setMode('register');
-              setErrorMsg(null);
-            }}
-            className={mode === 'register' ? 'btn-primary' : 'btn-ghost'}
-            style={{ flex: 1 }}
-          >
-            Đăng ký
-          </button>
+        <div className="editorial-tabs">
+          <div className="editorial-tab-list" style={{ width: '100%' }}>
+            <button
+              type="button"
+              onClick={() => {
+                setMode('login');
+                setErrorMsg(null);
+              }}
+              className={`editorial-tab-btn${mode === 'login' ? ' editorial-tab-btn--active' : ''}`}
+              style={{ flex: 1, justifyContent: 'center' }}
+            >
+              Đăng nhập
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMode('register');
+                setErrorMsg(null);
+              }}
+              className={`editorial-tab-btn${mode === 'register' ? ' editorial-tab-btn--active' : ''}`}
+              style={{ flex: 1, justifyContent: 'center' }}
+            >
+              Đăng ký
+            </button>
+          </div>
         </div>
 
         {errorMsg && (
@@ -153,11 +168,13 @@ export function AuthModal() {
         >
           {mode === 'login' ? (
             <label
-              style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '13px' }}
+              style={{ display: 'flex', flexDirection: 'column', gap: '5px', fontSize: '13px' }}
             >
-              <span>Username hoặc Email</span>
+              <span style={{ fontWeight: 600, color: 'var(--text-secondary)' }}>
+                Username hoặc Email <span style={{ color: 'var(--color-danger)' }}>*</span>
+              </span>
               <input
-                className="input-field"
+                className="reddit-pill-input"
                 value={identifier}
                 onChange={(e) => setIdentifier(e.target.value)}
                 placeholder="admin_pro"
@@ -167,11 +184,13 @@ export function AuthModal() {
           ) : (
             <>
               <label
-                style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '13px' }}
+                style={{ display: 'flex', flexDirection: 'column', gap: '5px', fontSize: '13px' }}
               >
-                <span>Username</span>
+                <span style={{ fontWeight: 600, color: 'var(--text-secondary)' }}>
+                  Username <span style={{ color: 'var(--color-danger)' }}>*</span>
+                </span>
                 <input
-                  className="input-field"
+                  className="reddit-pill-input"
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
                   placeholder="devops_engineer"
@@ -179,12 +198,14 @@ export function AuthModal() {
                 />
               </label>
               <label
-                style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '13px' }}
+                style={{ display: 'flex', flexDirection: 'column', gap: '5px', fontSize: '13px' }}
               >
-                <span>Email</span>
+                <span style={{ fontWeight: 600, color: 'var(--text-secondary)' }}>
+                  Email <span style={{ color: 'var(--color-danger)' }}>*</span>
+                </span>
                 <input
                   type="email"
-                  className="input-field"
+                  className="reddit-pill-input"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="you@acad.vn"
@@ -194,15 +215,18 @@ export function AuthModal() {
             </>
           )}
 
-          <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '13px' }}>
-            <span>Mật khẩu</span>
-            <input
-              type="password"
-              className="input-field"
+          <label
+            htmlFor="modal-password-input"
+            style={{ display: 'flex', flexDirection: 'column', gap: '5px', fontSize: '13px' }}
+          >
+            <span style={{ fontWeight: 600, color: 'var(--text-secondary)' }}>
+              Mật khẩu <span style={{ color: 'var(--color-danger)' }}>*</span>
+            </span>
+            <PasswordInput
+              id="modal-password-input"
               value={password}
-              onChange={(e) => setPassword(e.target.value)}
+              onChange={setPassword}
               placeholder="Tối thiểu 8 ký tự (Hoa, thường, số)"
-              required
             />
           </label>
 
@@ -210,7 +234,7 @@ export function AuthModal() {
             type="submit"
             disabled={submitting}
             className="btn-primary"
-            style={{ marginTop: '4px' }}
+            style={{ marginTop: '6px', padding: '12px 18px', fontSize: '14px' }}
           >
             {submitting
               ? 'Đang xử lý...'

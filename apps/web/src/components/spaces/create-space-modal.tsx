@@ -1,6 +1,6 @@
 'use client';
 
-import type { Space } from '@acad/contracts';
+import type { Space, SpaceVisibilityMode } from '@acad/contracts';
 import { type FormEvent, useState } from 'react';
 import { CommunityApi } from '@/lib/api/community';
 import { useUI } from '@/lib/store/ui-context';
@@ -18,7 +18,7 @@ export function CreateSpaceModal({ open, onClose, onCreated }: CreateSpaceModalP
   const [slug, setSlug] = useState('');
   const [topic, setTopic] = useState('DevOps & SRE');
   const [description, setDescription] = useState('');
-  const [isPrivate, setIsPrivate] = useState(false);
+  const [visibilityMode, setVisibilityMode] = useState<SpaceVisibilityMode>('PUBLIC');
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -34,7 +34,8 @@ export function CreateSpaceModal({ open, onClose, onCreated }: CreateSpaceModalP
         slug: slug.toLowerCase(),
         topic,
         description: description || undefined,
-        isPrivate,
+        isPrivate: visibilityMode === 'PRIVATE',
+        visibilityMode,
       });
       showToast(`Đã tạo không gian s/${created.slug}`, 'success');
       onCreated(created);
@@ -146,13 +147,21 @@ export function CreateSpaceModal({ open, onClose, onCreated }: CreateSpaceModalP
             />
           </label>
 
-          <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px' }}>
-            <input
-              type="checkbox"
-              checked={isPrivate}
-              onChange={(e) => setIsPrivate(e.target.checked)}
-            />
-            <span>Không gian riêng tư (Private Space)</span>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '13px' }}>
+            <span>Chế độ truy cập</span>
+            <select
+              className="input-field"
+              value={visibilityMode}
+              onChange={(e) => setVisibilityMode(e.target.value as SpaceVisibilityMode)}
+            >
+              <option value="PUBLIC">Công khai (PUBLIC) — Ai cũng xem & đăng bài</option>
+              <option value="RESTRICTED">
+                Hạn chế (RESTRICTED) — Ai cũng xem, thành viên được duyệt mới đăng bài
+              </option>
+              <option value="PRIVATE">
+                Riêng tư (PRIVATE) — Chỉ thành viên được duyệt xem & đăng
+              </option>
+            </select>
           </label>
 
           <button type="submit" disabled={submitting} className="btn-primary">

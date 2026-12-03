@@ -6,10 +6,31 @@ import { useState } from 'react';
 import { CommunityApi, resolveRenderableMediaUrl } from '@/lib/api/community';
 import { useAuth } from '@/lib/auth/auth-context';
 import { useUI } from '@/lib/store/ui-context';
-import { ArrowDownIcon, ArrowUpIcon, BookmarkIcon, CommentIcon } from '../ui/icons';
+import { ArrowDownIcon, ArrowUpIcon, BookmarkIcon, CommentIcon, ShareIcon } from '../ui/icons';
 import { MarkdownContent } from '../ui/markdown-content';
 
-export function PostCard({ thread }: { thread: ThreadSummary }) {
+export interface SpaceThreadModControls {
+  canModerate: boolean;
+  onPinToggle: (thread: ThreadSummary) => Promise<void>;
+  onLockToggle: (thread: ThreadSummary) => Promise<void>;
+  onDelete: (thread: ThreadSummary) => Promise<void>;
+}
+
+function formatLinkDomain(rawUrl: string): string {
+  try {
+    return new URL(rawUrl).hostname.replace(/^www\./, '');
+  } catch {
+    return rawUrl;
+  }
+}
+
+export function PostCard({
+  thread,
+  modControls,
+}: {
+  thread: ThreadSummary;
+  modControls?: SpaceThreadModControls | undefined;
+}) {
   const { requireAuth } = useAuth();
   const { showToast } = useUI();
   const [netScore, setNetScore] = useState(thread.netScore);
@@ -45,46 +66,85 @@ export function PostCard({ thread }: { thread: ThreadSummary }) {
     }, 'Đăng nhập để lưu bài viết');
   };
 
+  const handleShare = async () => {
+    if (typeof window === 'undefined') return;
+    const url = `${window.location.origin}/threads/${thread.id}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      showToast('Đã sao chép liên kết bài viết', 'success');
+    } catch {
+      showToast('Không thể sao chép liên kết', 'info');
+    }
+  };
+
+  const mediaList = thread.mediaUrls ?? [];
+  const hasSingleThumb = mediaList.length === 1;
+  const hasMultiMedia = mediaList.length > 1;
+
   return (
     <article
-      className="surface-card"
+      className="feed-stream-item"
       style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}
     >
+      {/* 1. Editorial Metadata Eyebrow */}
       <div
         style={{
           display: 'flex',
           alignItems: 'center',
           flexWrap: 'wrap',
-          gap: '8px',
-          fontSize: '12px',
-          color: 'var(--text-secondary)',
+          gap: '7px',
+          fontSize: '12.5px',
+          color: 'var(--text-muted)',
         }}
       >
         <Link
           href={`/s/${thread.spaceSlug}`}
-          style={{ fontWeight: 700, color: 'var(--color-brand)', textDecoration: 'none' }}
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '6px',
+            fontWeight: 600,
+            color: 'var(--text-primary)',
+            textDecoration: 'none',
+          }}
         >
-          s/{thread.spaceSlug}
+          <span
+            aria-hidden="true"
+            style={{
+              width: '20px',
+              height: '20px',
+              borderRadius: '50%',
+              backgroundColor: 'var(--bg-badge)',
+              color: 'var(--color-brand-secondary)',
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              fontSize: '10px',
+              fontWeight: 700,
+            }}
+          >
+            s/
+          </span>
+          <span>s/{thread.spaceSlug}</span>
         </Link>
-        <span>•</span>
+        <span>·</span>
         <Link
           href={`/u/${thread.authorUsername}`}
           style={{ color: 'var(--text-secondary)', textDecoration: 'none' }}
         >
           u/{thread.authorUsername}
         </Link>
-        <span>•</span>
+        <span>·</span>
         <span>{new Date(thread.createdAt).toLocaleDateString()}</span>
         {thread.flair && (
           <span
             style={{
-              padding: '2px 8px',
+              padding: '1px 8px',
               borderRadius: 'var(--radius-full)',
               fontSize: '11px',
               fontWeight: 600,
               color: thread.flair.colorHex,
               backgroundColor: thread.flair.backgroundHex,
-              border: '1px solid var(--border-subtle)',
             }}
           >
             {thread.flair.name}
@@ -93,12 +153,12 @@ export function PostCard({ thread }: { thread: ThreadSummary }) {
         {thread.isPinned && (
           <span
             style={{
-              padding: '2px 8px',
+              padding: '1px 8px',
               borderRadius: 'var(--radius-full)',
               fontSize: '11px',
-              fontWeight: 700,
-              backgroundColor: 'var(--bg-pill)',
-              color: 'var(--color-brand)',
+              fontWeight: 600,
+              backgroundColor: 'var(--color-brand-tint)',
+              color: 'var(--color-brand-secondary)',
             }}
           >
             Ghim
@@ -106,95 +166,144 @@ export function PostCard({ thread }: { thread: ThreadSummary }) {
         )}
       </div>
 
-      <Link
-        href={`/threads/${thread.id}`}
-        style={{ textDecoration: 'none', color: 'var(--text-primary)' }}
-      >
-        <h2 style={{ fontSize: '17px', fontWeight: 700, lineHeight: 1.35 }}>{thread.title}</h2>
-      </Link>
+      {/* 2. Medium-style Asymmetric Editorial Row */}
+      <div className="feed-post-row">
+        <div
+          style={{
+            flex: 1,
+            minWidth: 0,
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '6px',
+          }}
+        >
+          <Link
+            href={`/threads/${thread.id}`}
+            style={{ textDecoration: 'none', color: 'var(--text-primary)' }}
+          >
+            <h2
+              style={{
+                fontSize: '18.5px',
+                fontWeight: 700,
+                lineHeight: 1.32,
+                letterSpacing: '-0.015em',
+              }}
+            >
+              {thread.title}
+            </h2>
+          </Link>
 
-      {thread.contentSnippet && <MarkdownContent content={thread.contentSnippet} compact />}
+          {thread.contentSnippet && <MarkdownContent content={thread.contentSnippet} compact />}
 
-      {thread.mediaUrls && thread.mediaUrls.length > 0 && (
+          {thread.linkUrl && (
+            <a
+              href={thread.linkUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="feed-link-quote-card"
+              style={{ marginTop: '4px' }}
+            >
+              <span
+                style={{
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                  color: 'var(--text-primary)',
+                  fontWeight: 500,
+                }}
+              >
+                {thread.linkUrl}
+              </span>
+              <span
+                style={{
+                  flexShrink: 0,
+                  fontSize: '11.5px',
+                  color: 'var(--text-muted)',
+                  fontWeight: 600,
+                }}
+              >
+                {formatLinkDomain(thread.linkUrl)} ↗
+              </span>
+            </a>
+          )}
+        </div>
+
+        {hasSingleThumb && mediaList[0] && (
+          <Link href={`/threads/${thread.id}`} aria-label={thread.title} style={{ flexShrink: 0 }}>
+            <img
+              src={resolveRenderableMediaUrl(mediaList[0])}
+              alt={thread.title}
+              className="feed-post-thumb"
+            />
+          </Link>
+        )}
+      </div>
+
+      {hasMultiMedia && (
         <div
           style={{
             display: 'grid',
-            gridTemplateColumns: thread.mediaUrls.length > 1 ? 'repeat(2, minmax(0, 1fr))' : '1fr',
+            gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
             gap: '8px',
+            marginTop: '2px',
           }}
         >
-          {thread.mediaUrls.map((url) => (
-            <img
-              key={url}
-              src={resolveRenderableMediaUrl(url)}
-              alt={thread.title}
-              style={{
-                width: '100%',
-                maxHeight: '360px',
-                objectFit: 'cover',
-                borderRadius: 'var(--radius-md)',
-                border: '1px solid var(--border-subtle)',
-              }}
-            />
+          {mediaList.map((url) => (
+            <Link key={url} href={`/threads/${thread.id}`}>
+              <img
+                src={resolveRenderableMediaUrl(url)}
+                alt={thread.title}
+                style={{
+                  width: '100%',
+                  height: '180px',
+                  objectFit: 'cover',
+                  borderRadius: '10px',
+                  border: '1px solid var(--border-divider)',
+                  display: 'block',
+                }}
+              />
+            </Link>
           ))}
         </div>
       )}
 
-      {thread.linkUrl && (
-        <a
-          href={thread.linkUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          style={{
-            fontSize: '12px',
-            color: 'var(--color-brand)',
-            wordBreak: 'break-all',
-          }}
-        >
-          {thread.linkUrl}
-        </a>
-      )}
-
-      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', paddingTop: '4px' }}>
-        <div
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '4px',
-            backgroundColor: 'var(--bg-pill)',
-            borderRadius: 'var(--radius-full)',
-            padding: '2px 6px',
-          }}
-        >
+      {/* 3. Monochrome Micro-Action Row */}
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          flexWrap: 'wrap',
+          gap: '6px',
+          paddingTop: '2px',
+        }}
+      >
+        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '1px' }}>
           <button
             type="button"
             disabled={busyVote}
             onClick={() => handleVote(1)}
             aria-label="Upvote bài viết"
+            className="btn-action"
             style={{
-              background: 'transparent',
-              border: 'none',
-              cursor: 'pointer',
-              padding: '4px',
-              color: userVote === 1 ? 'var(--color-upvote)' : 'var(--text-secondary)',
-              display: 'inline-flex',
+              padding: '5px 6px',
+              color: userVote === 1 ? 'var(--color-upvote)' : 'var(--text-muted)',
             }}
           >
-            <ArrowUpIcon size={15} />
+            <ArrowUpIcon size={16} />
           </button>
           <span
             data-testid={`thread-score-${thread.id}`}
             style={{
               fontSize: '13px',
-              fontWeight: 700,
-              minWidth: '20px',
+              fontWeight: 600,
+              minWidth: '18px',
               textAlign: 'center',
               color:
                 userVote === 1
                   ? 'var(--color-upvote)'
                   : userVote === -1
                     ? 'var(--color-downvote)'
-                    : 'var(--text-primary)',
+                    : 'var(--text-secondary)',
             }}
           >
             {netScore}
@@ -204,48 +313,71 @@ export function PostCard({ thread }: { thread: ThreadSummary }) {
             disabled={busyVote}
             onClick={() => handleVote(-1)}
             aria-label="Downvote bài viết"
+            className="btn-action"
             style={{
-              background: 'transparent',
-              border: 'none',
-              cursor: 'pointer',
-              padding: '4px',
-              color: userVote === -1 ? 'var(--color-downvote)' : 'var(--text-secondary)',
-              display: 'inline-flex',
+              padding: '5px 6px',
+              color: userVote === -1 ? 'var(--color-downvote)' : 'var(--text-muted)',
             }}
           >
-            <ArrowDownIcon size={15} />
+            <ArrowDownIcon size={16} />
           </button>
         </div>
 
-        <Link
-          href={`/threads/${thread.id}`}
-          className="btn-ghost"
-          style={{
-            padding: '4px 10px',
-            fontSize: '12px',
-            border: 'none',
-            backgroundColor: 'var(--bg-pill)',
-          }}
-        >
-          <CommentIcon size={14} />
+        <Link href={`/threads/${thread.id}`} className="btn-action">
+          <CommentIcon size={15} />
           <span>{thread.commentsCount} bình luận</span>
         </Link>
 
         <button
           type="button"
           onClick={handleToggleSave}
-          className="btn-ghost"
+          className="btn-action"
           style={{
-            padding: '4px 10px',
-            fontSize: '12px',
-            border: 'none',
-            backgroundColor: 'var(--bg-pill)',
-            color: isSaved ? 'var(--color-brand)' : 'var(--text-secondary)',
+            color: isSaved ? 'var(--color-brand-secondary)' : 'var(--text-muted)',
           }}
         >
-          <BookmarkIcon size={14} />
+          <BookmarkIcon size={15} />
           <span>{isSaved ? 'Đã lưu' : 'Lưu'}</span>
         </button>
+
+        <button type="button" onClick={() => void handleShare()} className="btn-action">
+          <ShareIcon size={15} />
+          <span>Chia sẻ</span>
+        </button>
+
+        {modControls?.canModerate && (
+          <div
+            style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', marginLeft: 'auto' }}
+          >
+            <button
+              type="button"
+              data-testid={`space-mod-pin-${thread.id}`}
+              className="btn-action"
+              style={{ fontSize: '12px' }}
+              onClick={() => void modControls.onPinToggle(thread)}
+            >
+              {thread.isPinned ? 'Bỏ ghim' : 'Ghim'}
+            </button>
+            <button
+              type="button"
+              data-testid={`space-mod-lock-${thread.id}`}
+              className="btn-action"
+              style={{ fontSize: '12px' }}
+              onClick={() => void modControls.onLockToggle(thread)}
+            >
+              {thread.isLocked ? 'Mở khóa' : 'Khóa'}
+            </button>
+            <button
+              type="button"
+              data-testid={`space-mod-delete-${thread.id}`}
+              className="btn-action"
+              style={{ fontSize: '12px', color: 'var(--color-danger)' }}
+              onClick={() => void modControls.onDelete(thread)}
+            >
+              Xóa
+            </button>
+          </div>
+        )}
       </div>
     </article>
   );

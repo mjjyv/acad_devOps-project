@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   CannotChatWithSelfError,
   CannotCreateSoloGroupError,
+  ChannelAccessDeniedError,
   ChatService,
   DuplicateChatRequestError,
   InMemoryChatRepository,
@@ -92,5 +93,72 @@ describe('@acad/chat-service Direct Chat, Stranger Queue, Group & Chat Threads',
     await expect(chat.createGroupChannel(u1, 'Solo', [u1])).rejects.toThrow(
       CannotCreateSoloGroupError,
     );
+  });
+
+  it('Fix-01: returns root messages in chronological ASC order and populates otherMember', async () => {
+    const repo = new InMemoryChatRepository();
+    const chat = new ChatService(repo, new SseManager(), new PresenceManager());
+
+    const u1 = 'a0000000-0000-0000-0000-000000000021';
+    const u2 = 'a0000000-0000-0000-0000-000000000022';
+    repo.registerUser({ id: u1, username: 'sender_one', avatarUrl: null });
+    repo.registerUser({ id: u2, username: 'peer_two', avatarUrl: null });
+
+    const req = await chat.initiateDirectChat(u1, u2, 'msg-1');
+    const acc = await chat.respondChatRequest(req.request?.id ?? '', u2, 'ACCEPTED');
+    const chId = acc.channel?.id ?? '';
+
+    await new Promise((r) => setTimeout(r, 5));
+    await chat.sendMessage(u2, { channelId: chId, content: 'msg-2' });
+    await new Promise((r) => setTimeout(r, 5));
+    await chat.sendMessage(u1, { channelId: chId, content: 'msg-3' });
+
+    const listed = await chat.listMessages(chId, u1, { limit: 10 });
+    expect(listed.messages.map((m) => m.content)).toEqual(['msg-1', 'msg-2', 'msg-3']);
+
+    // Check hydrated otherMember on DIRECT channel
+    const chs = await chat.listUserChannels(u1);
+    expect(chs[0]?.otherMember?.username).toBe('peer_two');
+  });
+
+  it('Fix-02: enforces group consent invites (creator-only membership until accepted + BLOCKED protection)', async () => {
+    const repo = new InMemoryChatRepository();
+    const chat = new ChatService(repo, new SseManager(), new PresenceManager());
+
+    const creator = 'a0000000-0000-0000-0000-000000000031';
+    const alice = 'a0000000-0000-0000-0000-000000000032';
+    const bob = 'a0000000-0000-0000-0000-000000000033';
+    repo.registerUser({ id: creator, username: 'group_owner', avatarUrl: null });
+    repo.registerUser({ id: alice, username: 'alice_consent', avatarUrl: null });
+    repo.registerUser({ id: bob, username: 'bob_block', avatarUrl: null });
+
+    const group = await chat.createGroupChannel(creator, 'Test Group Consent', [alice, bob]);
+    expect(group.membersCount).toBe(1);
+    expect(group.pendingInvitesCount).toBe(2);
+    expect(group.myRole).toBe('OWNER');
+
+    // Invitees cannot access group channel before accepting
+    await expect(chat.listMessages(group.id, alice)).rejects.toThrow(ChannelAccessDeniedError);
+    expect(await chat.listUserChannels(alice)).toHaveLength(0);
+
+    // Alice accepts -> enters group
+    const aliceInvites = await chat.listGroupInvites(alice, 'incoming');
+    expect(aliceInvites.incoming).toHaveLength(1);
+    const aliceRes = await chat.respondGroupInvite(
+      aliceInvites.incoming[0]?.id ?? '',
+      alice,
+      'ACCEPTED',
+    );
+    expect(aliceRes.channel?.membersCount).toBe(2);
+    expect(await chat.listUserChannels(alice)).toHaveLength(1);
+
+    // Bob blocks -> future re-invites rejected with UserBlockedError
+    const bobInvites = await chat.listGroupInvites(bob, 'incoming');
+    await chat.respondGroupInvite(bobInvites.incoming[0]?.id ?? '', bob, 'BLOCKED');
+    await expect(chat.inviteToGroup(group.id, creator, [bob])).rejects.toThrow(UserBlockedError);
+
+    // Alice leaves group voluntarily
+    await chat.leaveChannel(group.id, alice);
+    expect(await chat.listUserChannels(alice)).toHaveLength(0);
   });
 });

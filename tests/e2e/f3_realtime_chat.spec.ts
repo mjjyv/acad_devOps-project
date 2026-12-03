@@ -22,7 +22,7 @@ test.describe('Phase F3 Realtime Chat Engine, Stranger Requests & Binary Media E
   test.afterAll(() => {
     try {
       execSync(
-        `podman exec acad-postgres psql -U postgres -d acad_dev -c "DELETE FROM chat_messages WHERE sender_id IN (SELECT id FROM users WHERE username IN ('${PROBE_USER_A.username}', '${PROBE_USER_B.username}')); DELETE FROM chat_requests WHERE sender_id IN (SELECT id FROM users WHERE username IN ('${PROBE_USER_A.username}', '${PROBE_USER_B.username}')) OR recipient_id IN (SELECT id FROM users WHERE username IN ('${PROBE_USER_A.username}', '${PROBE_USER_B.username}')); DELETE FROM chat_channels WHERE creator_id IN (SELECT id FROM users WHERE username IN ('${PROBE_USER_A.username}', '${PROBE_USER_B.username}')); DELETE FROM users WHERE username IN ('${PROBE_USER_A.username}', '${PROBE_USER_B.username}');" && find .data/uploads -type f -name '*f3_probe*' -delete 2>/dev/null || true`,
+        `podman exec acad-postgres psql -U postgres -d acad_dev -c "DELETE FROM chat_messages WHERE sender_id IN (SELECT id FROM users WHERE username IN ('${PROBE_USER_A.username}', '${PROBE_USER_B.username}')); DELETE FROM chat_requests WHERE sender_id IN (SELECT id FROM users WHERE username IN ('${PROBE_USER_A.username}', '${PROBE_USER_B.username}')) OR receiver_id IN (SELECT id FROM users WHERE username IN ('${PROBE_USER_A.username}', '${PROBE_USER_B.username}')); DELETE FROM chat_channels WHERE creator_id IN (SELECT id FROM users WHERE username IN ('${PROBE_USER_A.username}', '${PROBE_USER_B.username}')); DELETE FROM users WHERE username IN ('${PROBE_USER_A.username}', '${PROBE_USER_B.username}');" && find .data/uploads -type f -name '*f3_probe*' -delete 2>/dev/null || true`,
         { stdio: 'pipe' },
       );
     } catch {
@@ -148,6 +148,47 @@ test.describe('Phase F3 Realtime Chat Engine, Stranger Requests & Binary Media E
     // Check reply appears in both views
     await expect(pageA.getByTestId('chat-messages-container')).toContainText(replyMsgA);
     await expect(pageB.getByTestId('chat-messages-container')).toContainText(replyMsgA);
+
+    // Fix-01: Reload pageA and verify chronological ASC message order (initial -> textMsgA -> textMsgB)
+    await pageA.reload();
+    await expect(pageA.getByTestId('chat-full-page')).toBeVisible();
+    await pageA
+      .locator('[data-testid^="channel-item-"]')
+      .filter({ hasText: PROBE_USER_B.username })
+      .first()
+      .click();
+    await expect(pageA.getByTestId('chat-messages-container')).toContainText(textMsgB);
+    const reloadedOrder = await pageA.locator('[data-testid^="chat-message-"]').allTextContents();
+    const idxA = reloadedOrder.findIndex((t) => t.includes(textMsgA));
+    const idxB = reloadedOrder.findIndex((t) => t.includes(textMsgB));
+    expect(idxA).toBeGreaterThanOrEqual(0);
+    expect(idxB).toBeGreaterThan(idxA);
+
+    // Fix-02: Group Chat Consent Invite (invitee does NOT enter group until accepting)
+    const groupTitle = `Consent Group ${RUN_ID}`;
+    await pageA.getByTestId('new-chat-trigger-btn').click();
+    await pageA.getByTestId('new-chat-mode-group-btn').click();
+    await pageA.getByTestId('group-name-input').fill(groupTitle);
+    await pageA.getByTestId('search-user-input').fill(PROBE_USER_B.username);
+    await pageA.getByTestId(`user-search-result-${PROBE_USER_B.username}`).click();
+    await pageA.getByTestId('submit-new-chat-btn').click();
+
+    await pageB.reload();
+    await expect(pageB.getByTestId('chat-full-page')).toBeVisible();
+    // User B must NOT be forced into the group channel before accepting
+    await expect(
+      pageB.locator('[data-testid^="channel-item-"]').filter({ hasText: groupTitle }),
+    ).toHaveCount(0);
+
+    await pageB.getByTestId('chat-tab-requests').click();
+    const grpInviteCard = pageB
+      .locator('[data-testid^="incoming-group-invite-"]')
+      .filter({ hasText: groupTitle });
+    await expect(grpInviteCard).toBeVisible();
+    await grpInviteCard.getByRole('button', { name: 'Tham gia' }).click();
+    await expect(
+      pageB.locator('[data-testid^="channel-item-"]').filter({ hasText: groupTitle }),
+    ).toBeVisible();
 
     // 13. Test Floating Chat Widget on desktop
     await pageA.goto('/');

@@ -20,8 +20,12 @@ export function ChatChannelList({ compact = false, onSelectChannel }: ChatChanne
     setSelectedChannelId,
     incomingRequests,
     sentRequests,
+    incomingGroupInvites,
+    sentGroupInvites,
     respondRequest,
     cancelRequest,
+    respondGroupInvite,
+    cancelGroupInvite,
     onlineMap,
   } = useChat();
 
@@ -52,16 +56,42 @@ export function ChatChannelList({ compact = false, onSelectChannel }: ChatChanne
     }
   };
 
+  const handleGroupInviteAction = async (
+    inviteId: string,
+    action: 'ACCEPTED' | 'DECLINED' | 'BLOCKED',
+  ) => {
+    try {
+      setRespondingId(inviteId);
+      await respondGroupInvite(inviteId, action);
+      if (action === 'ACCEPTED') {
+        setActiveTab('channels');
+      }
+    } finally {
+      setRespondingId(null);
+    }
+  };
+
+  const handleCancelGroupInvite = async (inviteId: string) => {
+    try {
+      setRespondingId(inviteId);
+      await cancelGroupInvite(inviteId);
+    } finally {
+      setRespondingId(null);
+    }
+  };
+
   const formatChannelTitle = (channel: ChatChannel): string => {
     if (channel.name) return channel.name;
-    // For direct channel, find sender or other member
-    if (channel.lastMessage) {
-      if (channel.lastMessage.senderId !== user?.id) {
-        return `u/${channel.lastMessage.senderUsername}`;
-      }
+    if (channel.type === 'DIRECT' && channel.otherMember?.username) {
+      return `u/${channel.otherMember.username}`;
+    }
+    if (channel.lastMessage && channel.lastMessage.senderId !== user?.id) {
+      return `u/${channel.lastMessage.senderUsername}`;
     }
     return `Hội thoại #${channel.id.slice(0, 6)}`;
   };
+
+  const totalIncomingAlerts = incomingRequests.length + incomingGroupInvites.length;
 
   return (
     <div
@@ -114,7 +144,7 @@ export function ChatChannelList({ compact = false, onSelectChannel }: ChatChanne
         style={{
           display: 'flex',
           borderBottom: '1px solid var(--border-divider)',
-          backgroundColor: 'var(--bg-surface)',
+          backgroundColor: 'var(--bg-canvas)',
         }}
       >
         <button
@@ -123,12 +153,12 @@ export function ChatChannelList({ compact = false, onSelectChannel }: ChatChanne
           onClick={() => setActiveTab('channels')}
           style={{
             flex: 1,
-            padding: '9px 12px',
+            padding: '10px 12px',
             border: 'none',
             borderBottom:
               activeTab === 'channels' ? '2px solid var(--color-brand)' : '2px solid transparent',
             backgroundColor: 'transparent',
-            color: activeTab === 'channels' ? 'var(--color-brand)' : 'var(--text-secondary)',
+            color: activeTab === 'channels' ? 'var(--text-primary)' : 'var(--text-muted)',
             fontSize: '13px',
             fontWeight: activeTab === 'channels' ? 700 : 500,
             cursor: 'pointer',
@@ -143,12 +173,12 @@ export function ChatChannelList({ compact = false, onSelectChannel }: ChatChanne
           onClick={() => setActiveTab('requests')}
           style={{
             flex: 1,
-            padding: '9px 12px',
+            padding: '10px 12px',
             border: 'none',
             borderBottom:
               activeTab === 'requests' ? '2px solid var(--color-brand)' : '2px solid transparent',
             backgroundColor: 'transparent',
-            color: activeTab === 'requests' ? 'var(--color-brand)' : 'var(--text-secondary)',
+            color: activeTab === 'requests' ? 'var(--text-primary)' : 'var(--text-muted)',
             fontSize: '13px',
             fontWeight: activeTab === 'requests' ? 700 : 500,
             cursor: 'pointer',
@@ -159,8 +189,9 @@ export function ChatChannelList({ compact = false, onSelectChannel }: ChatChanne
           }}
         >
           <span>Lời mời</span>
-          {incomingRequests.length > 0 && (
+          {totalIncomingAlerts > 0 && (
             <span
+              data-testid="chat-invites-badge"
               style={{
                 padding: '1px 6px',
                 borderRadius: 'var(--radius-full)',
@@ -170,7 +201,7 @@ export function ChatChannelList({ compact = false, onSelectChannel }: ChatChanne
                 fontWeight: 800,
               }}
             >
-              {incomingRequests.length}
+              {totalIncomingAlerts}
             </span>
           )}
         </button>
@@ -206,7 +237,9 @@ export function ChatChannelList({ compact = false, onSelectChannel }: ChatChanne
             <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
               {channels.map((chan) => {
                 const isSelected = selectedChannelId === chan.id;
-                const isOnline = Boolean(onlineMap[chan.creatorId]);
+                const peerId =
+                  chan.type === 'DIRECT' && chan.otherMember ? chan.otherMember.id : chan.creatorId;
+                const isOnline = Boolean(onlineMap[peerId]);
                 const title = formatChannelTitle(chan);
 
                 return (
@@ -220,11 +253,9 @@ export function ChatChannelList({ compact = false, onSelectChannel }: ChatChanne
                       alignItems: 'center',
                       gap: '10px',
                       padding: '10px 12px',
-                      borderRadius: 'var(--radius-md)',
-                      border: isSelected
-                        ? '1px solid var(--border-focus)'
-                        : '1px solid transparent',
-                      backgroundColor: isSelected ? 'var(--bg-surface-hover)' : 'var(--bg-surface)',
+                      borderRadius: '10px',
+                      border: 'none',
+                      backgroundColor: isSelected ? 'var(--bg-subtle)' : 'transparent',
                       cursor: 'pointer',
                       textAlign: 'left',
                       width: '100%',
@@ -344,7 +375,7 @@ export function ChatChannelList({ compact = false, onSelectChannel }: ChatChanne
           )
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-            {/* Incoming Requests */}
+            {/* Incoming Group Invites (Consent-first Fix-02) */}
             <div>
               <h3
                 style={{
@@ -356,7 +387,90 @@ export function ChatChannelList({ compact = false, onSelectChannel }: ChatChanne
                   marginBottom: '6px',
                 }}
               >
-                Lời mời đến ({incomingRequests.length})
+                Lời mời vào nhóm ({incomingGroupInvites.length})
+              </h3>
+              {incomingGroupInvites.length === 0 ? (
+                <p style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
+                  Không có lời mời nhóm nào đang chờ.
+                </p>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                  {incomingGroupInvites.map((invite) => (
+                    <div
+                      key={invite.id}
+                      data-testid={`incoming-group-invite-${invite.id}`}
+                      className="surface-card"
+                      style={{
+                        padding: '10px 12px',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '8px',
+                      }}
+                    >
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                        <strong style={{ fontSize: '13px', color: 'var(--text-primary)' }}>
+                          Nhóm: {invite.channelName}
+                        </strong>
+                        <span style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>
+                          Được mời bởi <strong>u/{invite.inviterUsername}</strong>
+                        </span>
+                      </div>
+
+                      <div style={{ display: 'flex', gap: '6px' }}>
+                        <button
+                          type="button"
+                          data-testid={`accept-group-invite-btn-${invite.id}`}
+                          disabled={respondingId === invite.id}
+                          onClick={() => handleGroupInviteAction(invite.id, 'ACCEPTED')}
+                          className="btn-primary"
+                          style={{ padding: '4px 10px', fontSize: '12px' }}
+                        >
+                          Tham gia
+                        </button>
+                        <button
+                          type="button"
+                          data-testid={`decline-group-invite-btn-${invite.id}`}
+                          disabled={respondingId === invite.id}
+                          onClick={() => handleGroupInviteAction(invite.id, 'DECLINED')}
+                          className="btn-ghost"
+                          style={{ padding: '4px 8px', fontSize: '12px' }}
+                        >
+                          Từ chối
+                        </button>
+                        <button
+                          type="button"
+                          data-testid={`block-group-invite-btn-${invite.id}`}
+                          disabled={respondingId === invite.id}
+                          onClick={() => handleGroupInviteAction(invite.id, 'BLOCKED')}
+                          className="btn-ghost"
+                          style={{
+                            padding: '4px 8px',
+                            fontSize: '12px',
+                            color: 'var(--color-danger)',
+                          }}
+                        >
+                          Chặn
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Incoming Direct Requests */}
+            <div>
+              <h3
+                style={{
+                  fontSize: '12px',
+                  fontWeight: 700,
+                  textTransform: 'uppercase',
+                  letterSpacing: '0.05em',
+                  color: 'var(--text-secondary)',
+                  marginBottom: '6px',
+                }}
+              >
+                Tin nhắn chờ 1-1 ({incomingRequests.length})
               </h3>
               {incomingRequests.length === 0 ? (
                 <p style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
@@ -442,7 +556,7 @@ export function ChatChannelList({ compact = false, onSelectChannel }: ChatChanne
               )}
             </div>
 
-            {/* Sent Requests */}
+            {/* Sent Invites & Direct Requests */}
             <div>
               <h3
                 style={{
@@ -454,14 +568,48 @@ export function ChatChannelList({ compact = false, onSelectChannel }: ChatChanne
                   marginBottom: '6px',
                 }}
               >
-                Lời mời đã gửi ({sentRequests.length})
+                Lời mời đã gửi ({sentRequests.length + sentGroupInvites.length})
               </h3>
-              {sentRequests.length === 0 ? (
+              {sentRequests.length === 0 && sentGroupInvites.length === 0 ? (
                 <p style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
                   Không có lời mời nào đã gửi.
                 </p>
               ) : (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                  {sentGroupInvites.map((invite) => (
+                    <div
+                      key={invite.id}
+                      data-testid={`sent-group-invite-${invite.id}`}
+                      className="surface-card"
+                      style={{
+                        padding: '8px 10px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                      }}
+                    >
+                      <div>
+                        <div style={{ fontSize: '12.5px', fontWeight: 600 }}>
+                          Nhóm {invite.channelName} → u/
+                          {invite.inviteeUsername || invite.inviteeId.slice(0, 6)}
+                        </div>
+                        <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
+                          Trạng thái: {invite.status}
+                        </div>
+                      </div>
+                      {invite.status === 'PENDING' && (
+                        <button
+                          type="button"
+                          disabled={respondingId === invite.id}
+                          onClick={() => handleCancelGroupInvite(invite.id)}
+                          className="btn-ghost"
+                          style={{ padding: '3px 8px', fontSize: '11.5px' }}
+                        >
+                          Hủy
+                        </button>
+                      )}
+                    </div>
+                  ))}
                   {sentRequests.map((req) => (
                     <div
                       key={req.id}

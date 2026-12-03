@@ -1,4 +1,9 @@
-import type { ChatChannelType, ChatRequestStatus } from '@acad/contracts';
+import type {
+  ChatChannelType,
+  ChatGroupInviteStatus,
+  ChatMemberRole,
+  ChatRequestStatus,
+} from '@acad/contracts';
 
 export class ChatDatabaseError extends Error {
   constructor(
@@ -22,6 +27,7 @@ export interface ChatChannelEntity {
 export interface ChatMemberEntity {
   channelId: string;
   userId: string;
+  role?: ChatMemberRole | undefined;
   lastReadMessageId: string | null;
   joinedAt: Date;
 }
@@ -49,6 +55,16 @@ export interface ChatRequestEntity {
   updatedAt: Date;
 }
 
+export interface ChatGroupInviteEntity {
+  id: string;
+  channelId: string;
+  inviterId: string;
+  inviteeId: string;
+  status: ChatGroupInviteStatus;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
 export interface ChatUserSummary {
   id: string;
   username: string;
@@ -71,7 +87,7 @@ export interface IChatRepository {
   findDirectChannelBetween(user1Id: string, user2Id: string): Promise<ChatChannelEntity | null>;
   listUserChannels(userId: string): Promise<ChatChannelEntity[]>;
 
-  addMember(channelId: string, userId: string): Promise<void>;
+  addMember(channelId: string, userId: string, role?: ChatMemberRole): Promise<void>;
   removeMember(channelId: string, userId: string): Promise<void>;
   isMember(channelId: string, userId: string): Promise<boolean>;
   getChannelMembers(channelId: string): Promise<ChatMemberEntity[]>;
@@ -107,6 +123,22 @@ export interface IChatRepository {
   listPendingRequestsForReceiver(receiverId: string): Promise<ChatRequestEntity[]>;
   listPendingRequestsForSender(senderId: string): Promise<ChatRequestEntity[]>;
   deleteChatRequest(id: string): Promise<boolean>;
+
+  upsertGroupInvite(data: {
+    channelId: string;
+    inviterId: string;
+    inviteeId: string;
+  }): Promise<ChatGroupInviteEntity>;
+  findGroupInviteById(id: string): Promise<ChatGroupInviteEntity | null>;
+  findGroupInvite(channelId: string, inviteeId: string): Promise<ChatGroupInviteEntity | null>;
+  updateGroupInviteStatus(
+    id: string,
+    status: ChatGroupInviteStatus,
+  ): Promise<ChatGroupInviteEntity | null>;
+  listPendingGroupInvitesForInvitee(inviteeId: string): Promise<ChatGroupInviteEntity[]>;
+  listPendingGroupInvitesForInviter(inviterId: string): Promise<ChatGroupInviteEntity[]>;
+  countPendingGroupInvites(channelId: string): Promise<number>;
+  deleteGroupInvite(id: string): Promise<boolean>;
 
   findUserById(userId: string): Promise<ChatUserSummary | null>;
   findUserByUsername(username: string): Promise<ChatUserSummary | null>;

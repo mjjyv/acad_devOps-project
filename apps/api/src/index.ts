@@ -1,6 +1,6 @@
 export { type AppOptions, createApp } from './app.js';
 export { adminGuard } from './middleware/admin-guard.js';
-export { authGuard } from './middleware/auth-guard.js';
+export { type AccessContextVerifier, authGuard } from './middleware/auth-guard.js';
 export { configureCors } from './middleware/cors.js';
 export { errorHandler } from './middleware/error-handler.js';
 export {

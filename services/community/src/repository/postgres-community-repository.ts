@@ -8,13 +8,21 @@ import {
   DuplicateSlugError,
   type FeedFilter,
   type ICommunityRepository,
+  type SpaceBanEntity,
+  type SpaceBanTypeDb,
   type SpaceEntity,
   type SpaceFlairEntity,
+  type SpaceJoinRequestEntity,
+  type SpaceJoinRequestStatusDb,
+  type SpaceMemberItemEntity,
   type SpaceMembershipEntity,
   type SpaceMembershipRoleDb,
+  type SpaceStatusDb,
   type SpaceTopicStats,
+  type SpaceVisibilityModeDb,
   type ThreadCountersEntity,
   type ThreadEntity,
+  type UserGateInfoEntity,
 } from './community-repository.js';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -55,6 +63,10 @@ export class PostgresCommunityRepository implements ICommunityRepository {
   constructor(private readonly pool: pg.Pool) {}
 
   private mapSpaceRow(row: Record<string, unknown>): SpaceEntity {
+    const isPrivate = Boolean(row.is_private);
+    const visibilityMode = (
+      row.visibility_mode ? String(row.visibility_mode) : isPrivate ? 'PRIVATE' : 'PUBLIC'
+    ) as SpaceVisibilityModeDb;
     return {
       id: String(row.id),
       name: String(row.name),
@@ -66,7 +78,21 @@ export class PostgresCommunityRepository implements ICommunityRepository {
       rules: Array.isArray(row.rules)
         ? (row.rules as Array<{ title: string; description: string }>)
         : [],
-      isPrivate: Boolean(row.is_private),
+      isPrivate: visibilityMode === 'PRIVATE',
+      visibilityMode,
+      status: (row.status ? String(row.status) : 'ACTIVE') as SpaceStatusDb,
+      requireFlair: Boolean(row.require_flair),
+      allowedThreadTypes: Array.isArray(row.allowed_thread_types)
+        ? (row.allowed_thread_types.map((t) => String(t)) as Array<'TEXT' | 'LINK' | 'MEDIA'>)
+        : ['TEXT', 'LINK', 'MEDIA'],
+      minKarmaToPost: Number.parseInt(String(row.min_karma_to_post ?? 0), 10),
+      minAccountAgeDaysToPost: Number.parseInt(String(row.min_account_age_days_to_post ?? 0), 10),
+      bannedKeywords: Array.isArray(row.banned_keywords)
+        ? row.banned_keywords.map((k) => String(k))
+        : [],
+      joinQuestions: Array.isArray(row.join_questions)
+        ? row.join_questions.map((q) => String(q))
+        : [],
       creatorId: String(row.creator_id),
       memberCount: Number.parseInt(String(row.member_count ?? 0), 10),
       threadCount: Number.parseInt(String(row.thread_count ?? 0), 10),
@@ -171,14 +197,18 @@ export class PostgresCommunityRepository implements ICommunityRepository {
     rules?: Array<{ title: string; description: string }>;
     creatorId: string;
     isPrivate?: boolean;
+    visibilityMode?: SpaceVisibilityModeDb;
   }): Promise<SpaceEntity> {
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
+      const visibilityMode: SpaceVisibilityModeDb =
+        data.visibilityMode ?? (data.isPrivate ? 'PRIVATE' : 'PUBLIC');
+      const isPrivate = visibilityMode === 'PRIVATE';
 
       const res = await client.query(
-        `INSERT INTO spaces (name, slug, topic, description, icon_url, banner_url, rules, creator_id, is_private, member_count)
-         VALUES ($1, LOWER($2), $3, $4, $5, $6, $7, $8, $9, 0)
+        `INSERT INTO spaces (name, slug, topic, description, icon_url, banner_url, rules, creator_id, is_private, visibility_mode, member_count)
+         VALUES ($1, LOWER($2), $3, $4, $5, $6, $7, $8, $9, $10, 0)
          RETURNING *;`,
         [
           data.name,
@@ -189,7 +219,8 @@ export class PostgresCommunityRepository implements ICommunityRepository {
           data.bannerUrl || null,
           JSON.stringify(data.rules || []),
           data.creatorId,
-          Boolean(data.isPrivate),
+          isPrivate,
+          visibilityMode,
         ],
       );
 
@@ -242,31 +273,40 @@ export class PostgresCommunityRepository implements ICommunityRepository {
     offset?: number;
     topic?: string;
     q?: string;
+    joinedUserId?: string;
   }): Promise<SpaceEntity[]> {
     try {
       const limit = options?.limit ?? 20;
       const offset = options?.offset ?? 0;
       const topicFilter = options?.topic?.trim() || null;
       const qFilter = options?.q?.trim() ? `%${options.q.trim()}%` : null;
+      const joinedUserId =
+        options?.joinedUserId && isUuid(options.joinedUserId) ? options.joinedUserId : null;
 
       const params: unknown[] = [limit, offset];
       const conditions: string[] = [];
+      let joinClause = '';
+
+      if (joinedUserId) {
+        params.push(joinedUserId);
+        joinClause = `INNER JOIN space_memberships sm ON sm.space_id = s.id AND sm.user_id = $${params.length}`;
+      }
 
       if (topicFilter) {
         params.push(topicFilter);
-        conditions.push(`topic = $${params.length}`);
+        conditions.push(`s.topic = $${params.length}`);
       }
       if (qFilter) {
         params.push(qFilter);
         const p = `$${params.length}`;
         conditions.push(
-          `(name ILIKE ${p} OR slug ILIKE ${p} OR COALESCE(description, '') ILIKE ${p})`,
+          `(s.name ILIKE ${p} OR s.slug ILIKE ${p} OR COALESCE(s.description, '') ILIKE ${p})`,
         );
       }
 
       const whereSql = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
       const res = await this.pool.query(
-        `SELECT * FROM spaces ${whereSql} ORDER BY member_count DESC, created_at DESC LIMIT $1 OFFSET $2;`,
+        `SELECT s.* FROM spaces s ${joinClause} ${whereSql} ORDER BY s.member_count DESC, s.created_at DESC LIMIT $1 OFFSET $2;`,
         params,
       );
       return res.rows.map((r) => this.mapSpaceRow(r));
@@ -341,6 +381,459 @@ export class PostgresCommunityRepository implements ICommunityRepository {
       };
     } catch (err) {
       throw new CommunityDatabaseError('Lỗi kiểm tra thành viên không gian', err);
+    }
+  }
+
+  public async updateSpace(
+    spaceId: string,
+    data: {
+      name?: string | undefined;
+      topic?: string | undefined;
+      description?: string | null | undefined;
+      iconUrl?: string | null | undefined;
+      bannerUrl?: string | null | undefined;
+      rules?: Array<{ title: string; description: string }> | undefined;
+      isPrivate?: boolean | undefined;
+      visibilityMode?: SpaceVisibilityModeDb | undefined;
+      status?: SpaceStatusDb | undefined;
+      requireFlair?: boolean | undefined;
+      allowedThreadTypes?: Array<'TEXT' | 'LINK' | 'MEDIA'> | undefined;
+      minKarmaToPost?: number | undefined;
+      minAccountAgeDaysToPost?: number | undefined;
+      bannedKeywords?: string[] | undefined;
+      joinQuestions?: string[] | undefined;
+    },
+  ): Promise<SpaceEntity | null> {
+    if (!isUuid(spaceId)) return null;
+    try {
+      const sets: string[] = [];
+      const params: unknown[] = [spaceId];
+      const push = (col: string, val: unknown, cast = '') => {
+        params.push(val);
+        sets.push(`${col} = $${params.length}${cast}`);
+      };
+
+      if (data.name !== undefined) push('name', data.name);
+      if (data.topic !== undefined) push('topic', data.topic);
+      if (data.description !== undefined) push('description', data.description);
+      if (data.iconUrl !== undefined) push('icon_url', data.iconUrl);
+      if (data.bannerUrl !== undefined) push('banner_url', data.bannerUrl);
+      if (data.rules !== undefined) push('rules', JSON.stringify(data.rules), '::jsonb');
+      if (data.visibilityMode !== undefined) {
+        push('visibility_mode', data.visibilityMode);
+        push('is_private', data.visibilityMode === 'PRIVATE');
+      } else if (data.isPrivate !== undefined) {
+        push('is_private', data.isPrivate);
+        push('visibility_mode', data.isPrivate ? 'PRIVATE' : 'PUBLIC');
+      }
+      if (data.status !== undefined) push('status', data.status);
+      if (data.requireFlair !== undefined) push('require_flair', data.requireFlair);
+      if (data.allowedThreadTypes !== undefined) {
+        push('allowed_thread_types', data.allowedThreadTypes, '::text[]');
+      }
+      if (data.minKarmaToPost !== undefined) push('min_karma_to_post', data.minKarmaToPost);
+      if (data.minAccountAgeDaysToPost !== undefined) {
+        push('min_account_age_days_to_post', data.minAccountAgeDaysToPost);
+      }
+      if (data.bannedKeywords !== undefined) {
+        push('banned_keywords', data.bannedKeywords, '::text[]');
+      }
+      if (data.joinQuestions !== undefined) {
+        push('join_questions', JSON.stringify(data.joinQuestions), '::jsonb');
+      }
+
+      if (sets.length === 0) {
+        return this.findSpaceById(spaceId);
+      }
+
+      sets.push('updated_at = NOW()');
+      const res = await this.pool.query(
+        `UPDATE spaces SET ${sets.join(', ')} WHERE id = $1 RETURNING *;`,
+        params,
+      );
+      return res.rows[0] ? this.mapSpaceRow(res.rows[0]) : null;
+    } catch (err) {
+      throw new CommunityDatabaseError('Lỗi cập nhật cấu hình không gian', err);
+    }
+  }
+
+  public async countUserCreatedSpaces(userId: string): Promise<number> {
+    if (!isUuid(userId)) return 0;
+    try {
+      const res = await this.pool.query(
+        'SELECT COUNT(*)::int AS cnt FROM spaces WHERE creator_id = $1;',
+        [userId],
+      );
+      return Number.parseInt(String(res.rows[0]?.cnt ?? 0), 10);
+    } catch (err) {
+      throw new CommunityDatabaseError('Lỗi đếm số không gian đã tạo', err);
+    }
+  }
+
+  public async getUserGateInfo(userId: string): Promise<UserGateInfoEntity | null> {
+    if (!isUuid(userId)) return null;
+    try {
+      const res = await this.pool.query(
+        'SELECT id, username, avatar_url, role, karma_score, created_at FROM users WHERE id = $1 LIMIT 1;',
+        [userId],
+      );
+      const r = res.rows[0];
+      if (!r) return null;
+      return {
+        id: String(r.id),
+        username: String(r.username),
+        avatarUrl: r.avatar_url ? String(r.avatar_url) : null,
+        role: String(r.role ?? 'USER'),
+        karmaScore: Number.parseInt(String(r.karma_score ?? 0), 10),
+        createdAt: new Date(String(r.created_at)).toISOString(),
+      };
+    } catch (err) {
+      throw new CommunityDatabaseError('Lỗi kiểm tra thông tin người dùng', err);
+    }
+  }
+
+  public async listSpaceMembers(
+    spaceId: string,
+    limit = 50,
+    offset = 0,
+  ): Promise<SpaceMemberItemEntity[]> {
+    if (!isUuid(spaceId)) return [];
+    try {
+      const res = await this.pool.query(
+        `SELECT m.user_id, m.role, m.joined_at, u.username, u.avatar_url
+         FROM space_memberships m
+         INNER JOIN users u ON m.user_id = u.id
+         WHERE m.space_id = $1
+         ORDER BY CASE m.role WHEN 'CREATOR' THEN 1 WHEN 'MODERATOR' THEN 2 ELSE 3 END, m.joined_at ASC
+         LIMIT $2 OFFSET $3;`,
+        [spaceId, limit, offset],
+      );
+      return res.rows.map((r) => ({
+        userId: String(r.user_id),
+        username: String(r.username),
+        avatarUrl: r.avatar_url ? String(r.avatar_url) : null,
+        role: r.role as SpaceMembershipRoleDb,
+        joinedAt: new Date(String(r.joined_at)).toISOString(),
+      }));
+    } catch (err) {
+      throw new CommunityDatabaseError('Lỗi liệt kê thành viên không gian', err);
+    }
+  }
+
+  public async updateMembershipRole(
+    spaceId: string,
+    userId: string,
+    role: 'MEMBER' | 'MODERATOR',
+  ): Promise<SpaceMembershipEntity | null> {
+    if (!isUuid(spaceId) || !isUuid(userId)) return null;
+    try {
+      const res = await this.pool.query(
+        `UPDATE space_memberships SET role = $3
+         WHERE space_id = $1 AND user_id = $2
+         RETURNING *;`,
+        [spaceId, userId, role],
+      );
+      if (!res.rows[0]) return null;
+      return {
+        spaceId: String(res.rows[0].space_id),
+        userId: String(res.rows[0].user_id),
+        role: res.rows[0].role as SpaceMembershipRoleDb,
+        joinedAt: new Date(String(res.rows[0].joined_at)).toISOString(),
+      };
+    } catch (err) {
+      throw new CommunityDatabaseError('Lỗi cập nhật vai trò thành viên không gian', err);
+    }
+  }
+
+  public async transferOwnership(
+    spaceId: string,
+    oldCreatorId: string,
+    newCreatorId: string,
+  ): Promise<void> {
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(
+        `INSERT INTO space_memberships (space_id, user_id, role)
+         VALUES ($1, $2, 'CREATOR')
+         ON CONFLICT (space_id, user_id) DO UPDATE SET role = 'CREATOR';`,
+        [spaceId, newCreatorId],
+      );
+      await client.query(
+        `UPDATE space_memberships SET role = 'MODERATOR'
+         WHERE space_id = $1 AND user_id = $2 AND role = 'CREATOR';`,
+        [spaceId, oldCreatorId],
+      );
+      await client.query('UPDATE spaces SET creator_id = $2, updated_at = NOW() WHERE id = $1;', [
+        spaceId,
+        newCreatorId,
+      ]);
+      await client.query('COMMIT');
+    } catch (err) {
+      await client.query('ROLLBACK');
+      throw new CommunityDatabaseError('Lỗi chuyển nhượng quyền sở hữu không gian', err);
+    } finally {
+      client.release();
+    }
+  }
+
+  public async upsertSpaceBan(data: {
+    spaceId: string;
+    userId: string;
+    banType: SpaceBanTypeDb;
+    reason: string;
+    expiresAt: string | null;
+    bannedBy: string;
+  }): Promise<SpaceBanEntity> {
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const res = await client.query(
+        `INSERT INTO space_bans (space_id, user_id, ban_type, reason, expires_at, banned_by)
+         VALUES ($1, $2, $3, $4, $5, $6)
+         ON CONFLICT (space_id, user_id) DO UPDATE SET
+           ban_type = EXCLUDED.ban_type,
+           reason = EXCLUDED.reason,
+           expires_at = EXCLUDED.expires_at,
+           banned_by = EXCLUDED.banned_by,
+           created_at = NOW()
+         RETURNING *;`,
+        [data.spaceId, data.userId, data.banType, data.reason, data.expiresAt, data.bannedBy],
+      );
+      if (data.banType === 'BANNED') {
+        await client.query('DELETE FROM space_memberships WHERE space_id = $1 AND user_id = $2;', [
+          data.spaceId,
+          data.userId,
+        ]);
+      }
+      const userRes = await client.query('SELECT username FROM users WHERE id = $1 LIMIT 1;', [
+        data.userId,
+      ]);
+      await client.query('COMMIT');
+      const r = res.rows[0];
+      return {
+        id: String(r.id),
+        spaceId: String(r.space_id),
+        userId: String(r.user_id),
+        username: String(userRes.rows[0]?.username ?? ''),
+        banType: r.ban_type as SpaceBanTypeDb,
+        reason: String(r.reason ?? ''),
+        expiresAt: r.expires_at ? new Date(String(r.expires_at)).toISOString() : null,
+        bannedBy: String(r.banned_by),
+        createdAt: new Date(String(r.created_at)).toISOString(),
+      };
+    } catch (err) {
+      await client.query('ROLLBACK');
+      throw new CommunityDatabaseError('Lỗi cập nhật lệnh cấm/tắt tiếng không gian', err);
+    } finally {
+      client.release();
+    }
+  }
+
+  public async removeSpaceBan(spaceId: string, userId: string): Promise<boolean> {
+    if (!isUuid(spaceId) || !isUuid(userId)) return false;
+    try {
+      const res = await this.pool.query(
+        'DELETE FROM space_bans WHERE space_id = $1 AND user_id = $2;',
+        [spaceId, userId],
+      );
+      return (res.rowCount ?? 0) > 0;
+    } catch (err) {
+      throw new CommunityDatabaseError('Lỗi gỡ lệnh cấm không gian', err);
+    }
+  }
+
+  public async getActiveSpaceBan(spaceId: string, userId: string): Promise<SpaceBanEntity | null> {
+    if (!isUuid(spaceId) || !isUuid(userId)) return null;
+    try {
+      const res = await this.pool.query(
+        `SELECT b.*, u.username
+         FROM space_bans b
+         INNER JOIN users u ON b.user_id = u.id
+         WHERE b.space_id = $1 AND b.user_id = $2
+           AND (b.expires_at IS NULL OR b.expires_at > NOW())
+         LIMIT 1;`,
+        [spaceId, userId],
+      );
+      const r = res.rows[0];
+      if (!r) return null;
+      return {
+        id: String(r.id),
+        spaceId: String(r.space_id),
+        userId: String(r.user_id),
+        username: String(r.username ?? ''),
+        banType: r.ban_type as SpaceBanTypeDb,
+        reason: String(r.reason ?? ''),
+        expiresAt: r.expires_at ? new Date(String(r.expires_at)).toISOString() : null,
+        bannedBy: String(r.banned_by),
+        createdAt: new Date(String(r.created_at)).toISOString(),
+      };
+    } catch (err) {
+      throw new CommunityDatabaseError('Lỗi kiểm tra lệnh cấm không gian', err);
+    }
+  }
+
+  public async listSpaceBans(spaceId: string): Promise<SpaceBanEntity[]> {
+    if (!isUuid(spaceId)) return [];
+    try {
+      const res = await this.pool.query(
+        `SELECT b.*, u.username
+         FROM space_bans b
+         INNER JOIN users u ON b.user_id = u.id
+         WHERE b.space_id = $1 AND (b.expires_at IS NULL OR b.expires_at > NOW())
+         ORDER BY b.created_at DESC;`,
+        [spaceId],
+      );
+      return res.rows.map((r) => ({
+        id: String(r.id),
+        spaceId: String(r.space_id),
+        userId: String(r.user_id),
+        username: String(r.username ?? ''),
+        banType: r.ban_type as SpaceBanTypeDb,
+        reason: String(r.reason ?? ''),
+        expiresAt: r.expires_at ? new Date(String(r.expires_at)).toISOString() : null,
+        bannedBy: String(r.banned_by),
+        createdAt: new Date(String(r.created_at)).toISOString(),
+      }));
+    } catch (err) {
+      throw new CommunityDatabaseError('Lỗi liệt kê danh sách cấm không gian', err);
+    }
+  }
+
+  private mapJoinRequestRow(r: Record<string, unknown>): SpaceJoinRequestEntity {
+    return {
+      id: String(r.id),
+      spaceId: String(r.space_id),
+      userId: String(r.user_id),
+      username: String(r.username ?? ''),
+      avatarUrl: r.avatar_url ? String(r.avatar_url) : null,
+      answers: Array.isArray(r.answers) ? r.answers.map((a) => String(a)) : [],
+      status: r.status as SpaceJoinRequestStatusDb,
+      reviewedBy: r.reviewed_by ? String(r.reviewed_by) : null,
+      createdAt: new Date(String(r.created_at)).toISOString(),
+      updatedAt: new Date(String(r.updated_at)).toISOString(),
+    };
+  }
+
+  public async createJoinRequest(data: {
+    spaceId: string;
+    userId: string;
+    answers: string[];
+  }): Promise<SpaceJoinRequestEntity> {
+    try {
+      const res = await this.pool.query(
+        `INSERT INTO space_join_requests (space_id, user_id, answers)
+         VALUES ($1, $2, $3::jsonb)
+         ON CONFLICT (space_id, user_id) WHERE status = 'PENDING' DO UPDATE
+           SET answers = EXCLUDED.answers, updated_at = NOW()
+         RETURNING *, (SELECT username FROM users WHERE id = $2) AS username, (SELECT avatar_url FROM users WHERE id = $2) AS avatar_url;`,
+        [data.spaceId, data.userId, JSON.stringify(data.answers ?? [])],
+      );
+      return this.mapJoinRequestRow(res.rows[0]);
+    } catch (err) {
+      throw new CommunityDatabaseError('Lỗi tạo đơn xin gia nhập không gian', err);
+    }
+  }
+
+  public async getPendingJoinRequest(
+    spaceId: string,
+    userId: string,
+  ): Promise<SpaceJoinRequestEntity | null> {
+    if (!isUuid(spaceId) || !isUuid(userId)) return null;
+    try {
+      const res = await this.pool.query(
+        `SELECT jr.*, u.username, u.avatar_url
+         FROM space_join_requests jr
+         INNER JOIN users u ON jr.user_id = u.id
+         WHERE jr.space_id = $1 AND jr.user_id = $2 AND jr.status = 'PENDING'
+         LIMIT 1;`,
+        [spaceId, userId],
+      );
+      return res.rows[0] ? this.mapJoinRequestRow(res.rows[0]) : null;
+    } catch (err) {
+      throw new CommunityDatabaseError('Lỗi kiểm tra đơn xin gia nhập', err);
+    }
+  }
+
+  public async findJoinRequestById(requestId: string): Promise<SpaceJoinRequestEntity | null> {
+    if (!isUuid(requestId)) return null;
+    try {
+      const res = await this.pool.query(
+        `SELECT jr.*, u.username, u.avatar_url
+         FROM space_join_requests jr
+         INNER JOIN users u ON jr.user_id = u.id
+         WHERE jr.id = $1 LIMIT 1;`,
+        [requestId],
+      );
+      return res.rows[0] ? this.mapJoinRequestRow(res.rows[0]) : null;
+    } catch (err) {
+      throw new CommunityDatabaseError('Lỗi tìm đơn xin gia nhập', err);
+    }
+  }
+
+  public async listJoinRequests(
+    spaceId: string,
+    status: SpaceJoinRequestStatusDb = 'PENDING',
+  ): Promise<SpaceJoinRequestEntity[]> {
+    if (!isUuid(spaceId)) return [];
+    try {
+      const res = await this.pool.query(
+        `SELECT jr.*, u.username, u.avatar_url
+         FROM space_join_requests jr
+         INNER JOIN users u ON jr.user_id = u.id
+         WHERE jr.space_id = $1 AND jr.status = $2
+         ORDER BY jr.created_at ASC;`,
+        [spaceId, status],
+      );
+      return res.rows.map((r) => this.mapJoinRequestRow(r));
+    } catch (err) {
+      throw new CommunityDatabaseError('Lỗi liệt kê đơn xin gia nhập không gian', err);
+    }
+  }
+
+  public async reviewJoinRequest(
+    requestId: string,
+    status: 'APPROVED' | 'REJECTED',
+    reviewedBy: string,
+  ): Promise<SpaceJoinRequestEntity | null> {
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const res = await client.query(
+        `UPDATE space_join_requests
+         SET status = $2, reviewed_by = $3, updated_at = NOW()
+         WHERE id = $1 AND status = 'PENDING'
+         RETURNING *;`,
+        [requestId, status, reviewedBy],
+      );
+      if (!res.rows[0]) {
+        await client.query('ROLLBACK');
+        return null;
+      }
+      const row = res.rows[0];
+      if (status === 'APPROVED') {
+        await client.query(
+          `INSERT INTO space_memberships (space_id, user_id, role)
+           VALUES ($1, $2, 'MEMBER')
+           ON CONFLICT (space_id, user_id) DO NOTHING;`,
+          [row.space_id, row.user_id],
+        );
+      }
+      const userRes = await client.query(
+        'SELECT username, avatar_url FROM users WHERE id = $1 LIMIT 1;',
+        [row.user_id],
+      );
+      await client.query('COMMIT');
+      return this.mapJoinRequestRow({
+        ...row,
+        username: userRes.rows[0]?.username ?? '',
+        avatar_url: userRes.rows[0]?.avatar_url ?? null,
+      });
+    } catch (err) {
+      await client.query('ROLLBACK');
+      throw new CommunityDatabaseError('Lỗi xét duyệt đơn xin gia nhập', err);
+    } finally {
+      client.release();
     }
   }
 
@@ -453,6 +946,42 @@ export class PostgresCommunityRepository implements ICommunityRepository {
       return res.rows[0] ? this.mapThreadRow(res.rows[0]) : null;
     } catch (err) {
       throw new CommunityDatabaseError('Lỗi tìm bài viết theo slug', err);
+    }
+  }
+
+  public async setThreadPinned(threadId: string, isPinned: boolean): Promise<boolean> {
+    if (!isUuid(threadId)) return false;
+    try {
+      const res = await this.pool.query(
+        'UPDATE threads SET is_pinned = $2, updated_at = NOW() WHERE id = $1;',
+        [threadId, isPinned],
+      );
+      return (res.rowCount ?? 0) > 0;
+    } catch (err) {
+      throw new CommunityDatabaseError('Lỗi ghim/bỏ ghim bài viết', err);
+    }
+  }
+
+  public async setThreadLocked(threadId: string, isLocked: boolean): Promise<boolean> {
+    if (!isUuid(threadId)) return false;
+    try {
+      const res = await this.pool.query(
+        'UPDATE threads SET is_locked = $2, updated_at = NOW() WHERE id = $1;',
+        [threadId, isLocked],
+      );
+      return (res.rowCount ?? 0) > 0;
+    } catch (err) {
+      throw new CommunityDatabaseError('Lỗi khóa/mở khóa bài viết', err);
+    }
+  }
+
+  public async deleteThread(threadId: string): Promise<boolean> {
+    if (!isUuid(threadId)) return false;
+    try {
+      const res = await this.pool.query('DELETE FROM threads WHERE id = $1;', [threadId]);
+      return (res.rowCount ?? 0) > 0;
+    } catch (err) {
+      throw new CommunityDatabaseError('Lỗi xóa bài viết', err);
     }
   }
 

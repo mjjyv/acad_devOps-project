@@ -207,7 +207,12 @@ test.describe('Phase F4 Admin Console, RBAC, Moderation Queue & Audit Logs E2E',
       'Thu hồi phiên (0)',
     );
 
-    // Regular user's existing refresh token is immediately invalidated on backend, and login is blocked while SUSPENDED
+    // Regular user's existing unexpired Access Token & Refresh Token are both immediately invalidated
+    const meAfterRevoke = await pageUser.request.get('/api/v1/auth/me', {
+      headers: { Authorization: userAuthHeader },
+    });
+    expect([401, 403]).toContain(meAfterRevoke.status());
+
     const probeRefreshToken = await pageUser.evaluate(() =>
       localStorage.getItem('acad_refresh_token'),
     );

@@ -1,6 +1,8 @@
 import type {
   ChatAttachment,
   ChatChannel,
+  ChatGroupInvite,
+  ChatMemberSummary,
   ChatMessage,
   ChatRequest,
   SendMessageInput,
@@ -9,6 +11,7 @@ import type { PresenceManager } from '../realtime/presence-manager.js';
 import type { SseManager } from '../realtime/sse-manager.js';
 import type {
   ChatChannelEntity,
+  ChatGroupInviteEntity,
   ChatMessageEntity,
   IChatRepository,
   MessageListOptions,
@@ -72,8 +75,29 @@ export class RecipientNotFoundError extends Error {
 
 export class CannotCreateSoloGroupError extends Error {
   constructor() {
-    super('Phòng chat nhóm cần tối thiểu 1 thành viên khác ngoài người tạo');
+    super('Phòng chat nhóm cần tối thiểu 1 thành viên khác để gửi lời mời');
     this.name = 'CannotCreateSoloGroupError';
+  }
+}
+
+export class GroupInviteNotFoundError extends Error {
+  constructor(inviteId: string) {
+    super(`Không tìm thấy lời mời nhóm với mã định danh: ${inviteId}`);
+    this.name = 'GroupInviteNotFoundError';
+  }
+}
+
+export class NotGroupAdminError extends Error {
+  constructor() {
+    super('Chỉ người tạo hoặc quản trị viên nhóm mới có quyền mời thêm thành viên');
+    this.name = 'NotGroupAdminError';
+  }
+}
+
+export class CannotLeaveDirectChannelError extends Error {
+  constructor() {
+    super('Không thể rời khỏi hội thoại 1-1; bạn chỉ có thể rời khỏi phòng chat nhóm');
+    this.name = 'CannotLeaveDirectChannelError';
   }
 }
 
@@ -291,6 +315,28 @@ export class ChatService {
     return { incoming, sent };
   }
 
+  private async hydrateGroupInvite(invite: ChatGroupInviteEntity): Promise<ChatGroupInvite> {
+    const [channel, inviter, invitee] = await Promise.all([
+      this.repo.findChannelById(invite.channelId),
+      this.repo.findUserById(invite.inviterId),
+      this.repo.findUserById(invite.inviteeId),
+    ]);
+    return {
+      id: invite.id,
+      channelId: invite.channelId,
+      channelName: channel?.name ?? 'Nhóm thảo luận',
+      inviterId: invite.inviterId,
+      inviterUsername: inviter?.username ?? 'Unknown',
+      inviterAvatarUrl: inviter?.avatarUrl ?? null,
+      inviteeId: invite.inviteeId,
+      inviteeUsername: invitee?.username,
+      inviteeAvatarUrl: invitee?.avatarUrl ?? null,
+      status: invite.status,
+      createdAt: invite.createdAt.toISOString(),
+      updatedAt: invite.updatedAt.toISOString(),
+    };
+  }
+
   public async createGroupChannel(
     creatorId: string,
     name: string,
@@ -305,6 +351,10 @@ export class ChatService {
     for (const uid of uniqueOtherIds) {
       const user = await this.repo.findUserById(uid);
       if (!user) throw new RecipientNotFoundError(uid);
+      const directReq = await this.repo.findChatRequestBetween(creatorId, uid);
+      if (directReq?.status === 'BLOCKED') {
+        throw new UserBlockedError();
+      }
       validOtherIds.push(uid);
     }
 
@@ -314,17 +364,153 @@ export class ChatService {
       creatorId,
     });
 
-    const allMembers = [creatorId, ...validOtherIds];
-    for (const uid of allMembers) {
-      await this.repo.addMember(channel.id, uid);
+    // Fix-02: Chỉ thêm creator vào phòng ngay lập tức; người khác nhận lời mời PENDING
+    await this.repo.addMember(channel.id, creatorId, 'OWNER');
+
+    for (const uid of validOtherIds) {
+      const inviteEntity = await this.repo.upsertGroupInvite({
+        channelId: channel.id,
+        inviterId: creatorId,
+        inviteeId: uid,
+      });
+      const inviteDto = await this.hydrateGroupInvite(inviteEntity);
+      this.sseManager.sendToUser(uid, 'group_invite:new', inviteDto);
     }
 
-    const dto = await this.hydrateChannel(channel, creatorId);
-    for (const uid of validOtherIds) {
-      const memberDto = await this.hydrateChannel(channel, uid);
-      this.sseManager.sendToUser(uid, 'channel:created', memberDto);
+    return this.hydrateChannel(channel, creatorId);
+  }
+
+  public async inviteToGroup(
+    channelId: string,
+    inviterId: string,
+    memberIds: string[],
+  ): Promise<ChatGroupInvite[]> {
+    const channel = await this.repo.findChannelById(channelId);
+    if (channel?.type !== 'GROUP') {
+      throw new ChatChannelNotFoundError(channelId);
     }
-    return dto;
+
+    const members = await this.repo.getChannelMembers(channelId);
+    const inviterMember = members.find((m) => m.userId === inviterId);
+    if (!inviterMember) {
+      throw new NotChannelMemberError();
+    }
+    const isAdmin =
+      channel.creatorId === inviterId ||
+      inviterMember.role === 'OWNER' ||
+      inviterMember.role === 'ADMIN';
+    if (!isAdmin) {
+      throw new NotGroupAdminError();
+    }
+
+    const memberSet = new Set(members.map((m) => m.userId));
+    const uniqueTargets = Array.from(
+      new Set(memberIds.filter((id) => id !== inviterId && !memberSet.has(id))),
+    );
+
+    const createdInvites: ChatGroupInvite[] = [];
+    for (const uid of uniqueTargets) {
+      const user = await this.repo.findUserById(uid);
+      if (!user) throw new RecipientNotFoundError(uid);
+
+      const [directReq, existingGroupInv] = await Promise.all([
+        this.repo.findChatRequestBetween(inviterId, uid),
+        this.repo.findGroupInvite(channelId, uid),
+      ]);
+      if (directReq?.status === 'BLOCKED' || existingGroupInv?.status === 'BLOCKED') {
+        throw new UserBlockedError();
+      }
+
+      const inv = await this.repo.upsertGroupInvite({
+        channelId,
+        inviterId,
+        inviteeId: uid,
+      });
+      const dto = await this.hydrateGroupInvite(inv);
+      createdInvites.push(dto);
+      this.sseManager.sendToUser(uid, 'group_invite:new', dto);
+    }
+
+    return createdInvites;
+  }
+
+  public async listGroupInvites(
+    userId: string,
+    direction: 'incoming' | 'sent' | 'all' = 'incoming',
+  ): Promise<{ incoming: ChatGroupInvite[]; sent: ChatGroupInvite[] }> {
+    const [incomingEntities, sentEntities] = await Promise.all([
+      direction === 'sent'
+        ? Promise.resolve([])
+        : this.repo.listPendingGroupInvitesForInvitee(userId),
+      direction === 'incoming'
+        ? Promise.resolve([])
+        : this.repo.listPendingGroupInvitesForInviter(userId),
+    ]);
+
+    const [incoming, sent] = await Promise.all([
+      Promise.all(incomingEntities.map((inv) => this.hydrateGroupInvite(inv))),
+      Promise.all(sentEntities.map((inv) => this.hydrateGroupInvite(inv))),
+    ]);
+    return { incoming, sent };
+  }
+
+  public async respondGroupInvite(
+    inviteId: string,
+    responderId: string,
+    action: 'ACCEPTED' | 'DECLINED' | 'BLOCKED',
+  ): Promise<{ invite: ChatGroupInvite; channel?: ChatChannel | undefined }> {
+    const existing = await this.repo.findGroupInviteById(inviteId);
+    if (!existing) {
+      throw new GroupInviteNotFoundError(inviteId);
+    }
+    if (existing.inviteeId !== responderId) {
+      throw new NotChannelMemberError();
+    }
+
+    const updated = await this.repo.updateGroupInviteStatus(inviteId, action);
+    const inviteDto = await this.hydrateGroupInvite(updated ?? existing);
+
+    if (action !== 'ACCEPTED') {
+      this.sseManager.sendToUser(existing.inviterId, 'group_invite:updated', inviteDto);
+      return { invite: inviteDto };
+    }
+
+    await this.repo.addMember(existing.channelId, responderId, 'MEMBER');
+    const channel = await this.repo.findChannelById(existing.channelId);
+    const channelDto = channel ? await this.hydrateChannel(channel, responderId) : undefined;
+
+    this.sseManager.sendToUser(existing.inviterId, 'group_invite:updated', inviteDto);
+    if (channelDto) {
+      this.sseManager.sendToUser(responderId, 'channel:created', channelDto);
+    }
+
+    return { invite: inviteDto, channel: channelDto };
+  }
+
+  public async cancelGroupInvite(inviteId: string, actorId: string): Promise<void> {
+    const existing = await this.repo.findGroupInviteById(inviteId);
+    if (!existing) {
+      throw new GroupInviteNotFoundError(inviteId);
+    }
+    if (existing.inviterId !== actorId) {
+      throw new NotGroupAdminError();
+    }
+    await this.repo.deleteGroupInvite(inviteId);
+  }
+
+  public async leaveChannel(channelId: string, userId: string): Promise<void> {
+    const channel = await this.repo.findChannelById(channelId);
+    if (!channel) {
+      throw new ChatChannelNotFoundError(channelId);
+    }
+    if (channel.type !== 'GROUP') {
+      throw new CannotLeaveDirectChannelError();
+    }
+    const isMember = await this.repo.isMember(channelId, userId);
+    if (!isMember) {
+      throw new NotChannelMemberError();
+    }
+    await this.repo.removeMember(channelId, userId);
   }
 
   public async listUserChannels(userId: string): Promise<ChatChannel[]> {
@@ -412,6 +598,11 @@ export class ChatService {
         ? Buffer.from(`${last.createdAt.getTime()}:${last.id}`, 'utf8').toString('base64url')
         : null;
 
+    // Fix-01: Truy vấn root lấy N tin mới nhất (DESC) rồi đảo về thứ tự thời gian (cũ -> mới)
+    if (!options?.parentMessageId) {
+      messages.reverse();
+    }
+
     return { messages, nextCursor };
   }
 
@@ -450,20 +641,35 @@ export class ChatService {
   }
 
   private async hydrateChannel(channel: ChatChannelEntity, viewerId: string): Promise<ChatChannel> {
-    const [members, latestMsg, unreadCount] = await Promise.all([
+    const [members, latestMsg, unreadCount, pendingInvitesCount] = await Promise.all([
       this.repo.getChannelMembers(channel.id),
       this.repo.getLatestMessage(channel.id),
       this.repo.countUnreadMessages(channel.id, viewerId),
+      channel.type === 'GROUP'
+        ? this.repo.countPendingGroupInvites(channel.id)
+        : Promise.resolve(0),
     ]);
 
     let resolvedName = channel.name;
-    if (channel.type === 'DIRECT' && !resolvedName) {
+    let otherMember: ChatMemberSummary | null = null;
+    if (channel.type === 'DIRECT') {
       const other = members.find((m) => m.userId !== viewerId);
       if (other) {
         const otherUser = await this.repo.findUserById(other.userId);
-        resolvedName = otherUser?.username ?? null;
+        if (otherUser) {
+          otherMember = {
+            id: otherUser.id,
+            username: otherUser.username,
+            avatarUrl: otherUser.avatarUrl,
+          };
+          if (!resolvedName) {
+            resolvedName = otherUser.username;
+          }
+        }
       }
     }
+
+    const viewerMember = members.find((m) => m.userId === viewerId);
 
     return {
       id: channel.id,
@@ -471,6 +677,9 @@ export class ChatService {
       name: resolvedName,
       creatorId: channel.creatorId,
       membersCount: members.length,
+      pendingInvitesCount: channel.type === 'GROUP' ? pendingInvitesCount : undefined,
+      myRole: viewerMember?.role,
+      otherMember,
       lastMessage: latestMsg ? await this.mapMessageToDto(latestMsg) : null,
       unreadCount,
       createdAt: channel.createdAt.toISOString(),

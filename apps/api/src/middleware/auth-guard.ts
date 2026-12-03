@@ -9,8 +9,16 @@ declare global {
   }
 }
 
-export function authGuard(jwtSecret: string = TokenManager.DEFAULT_SECRET) {
-  return (req: Request, res: Response, next: NextFunction): void => {
+export type AccessContextVerifier = (
+  userId: string,
+  sessionId: string,
+) => Promise<{ valid: true } | { valid: false; status: 401 | 403; title: string; detail: string }>;
+
+export function authGuard(
+  jwtSecret: string = TokenManager.DEFAULT_SECRET,
+  accessVerifier?: AccessContextVerifier,
+) {
+  return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     const authHeader = req.headers.authorization;
 
     if (!authHeader?.startsWith('Bearer ')) {
@@ -40,6 +48,30 @@ export function authGuard(jwtSecret: string = TokenManager.DEFAULT_SECRET) {
         correlationId: req.correlationId,
       });
       return;
+    }
+
+    if (accessVerifier) {
+      try {
+        const check = await accessVerifier(payload.sub, payload.sessionId);
+        if (!check.valid) {
+          res.setHeader('Content-Type', 'application/problem+json');
+          res.status(check.status).json({
+            type:
+              check.status === 403
+                ? 'https://api.acad.vn/errors/forbidden'
+                : 'https://api.acad.vn/errors/unauthorized',
+            title: check.title,
+            status: check.status,
+            detail: check.detail,
+            instance: req.originalUrl || req.url,
+            correlationId: req.correlationId,
+          });
+          return;
+        }
+      } catch (err) {
+        next(err);
+        return;
+      }
     }
 
     req.user = payload;

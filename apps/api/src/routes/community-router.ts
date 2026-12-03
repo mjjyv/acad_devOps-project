@@ -11,13 +11,19 @@ import {
   type ZeroHopStorageService,
 } from '@acad/community-service';
 import {
+  BanSpaceMemberInputSchema,
   CreateFlairInputSchema,
+  CreateJoinRequestInputSchema,
   CreateSpaceInputSchema,
   CreateThreadInputSchema,
+  ReviewJoinRequestInputSchema,
+  TransferSpaceOwnershipInputSchema,
+  UpdateSpaceInputSchema,
+  UpdateSpaceMemberRoleInputSchema,
 } from '@acad/contracts';
 import express, { type NextFunction, type Request, type Response, Router } from 'express';
 import { z } from 'zod';
-import { authGuard } from '../middleware/auth-guard.js';
+import { type AccessContextVerifier, authGuard } from '../middleware/auth-guard.js';
 
 export interface CommunityServices {
   spaceService: SpaceService;
@@ -43,6 +49,10 @@ const PresignedUrlBodySchema = z.object({
 
 const VoteBodySchema = z.object({
   direction: z.union([z.literal(1), z.literal(-1)]),
+});
+
+const PinLockBodySchema = z.object({
+  value: z.boolean(),
 });
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -89,9 +99,10 @@ async function requireSpaceBySlug(services: CommunityServices, slug: string, vie
 export function createCommunityRouter(
   services: CommunityServices,
   jwtSecret: string = TokenManager.DEFAULT_SECRET,
+  accessVerifier?: AccessContextVerifier,
 ): Router {
   const router = Router();
-  const guard = authGuard(jwtSecret);
+  const guard = authGuard(jwtSecret, accessVerifier);
 
   // ===========================================================================
   // 1. SPACES & TOPICS (/spaces)
@@ -116,10 +127,17 @@ export function createCommunityRouter(
           : undefined;
       const q =
         typeof req.query.q === 'string' && req.query.q.trim() ? req.query.q.trim() : undefined;
+      const joinedOnly = req.query.joined === 'true' || req.query.joined === '1';
       const userId = getOptionalUserId(req, jwtSecret);
 
       const spaces = await services.spaceService.listSpaces(
-        { limit, offset, ...(topic ? { topic } : {}), ...(q ? { q } : {}) },
+        {
+          limit,
+          offset,
+          ...(topic ? { topic } : {}),
+          ...(q ? { q } : {}),
+          ...(joinedOnly ? { joinedOnly } : {}),
+        },
         userId,
       );
       res.status(200).json({ spaces });
@@ -180,7 +198,7 @@ export function createCommunityRouter(
     try {
       const userId = getOptionalUserId(req, jwtSecret);
       const space = await requireSpaceBySlug(services, req.params.slug as string, userId);
-      const flairs = await services.spaceService.listFlairs(space.id);
+      const flairs = await services.spaceService.listFlairs(space.id, userId);
       res.status(200).json({ flairs });
     } catch (err) {
       next(err);
@@ -195,8 +213,271 @@ export function createCommunityRouter(
         const userId = getAuthUserId(req);
         const space = await requireSpaceBySlug(services, req.params.slug as string, userId);
         const input = CreateFlairInputSchema.parse(req.body);
-        const flair = await services.spaceService.createFlair(space.id, input, userId);
+        const flair = await services.spaceService.createFlair(
+          space.id,
+          input,
+          userId,
+          req.user?.role,
+        );
         res.status(201).json(flair);
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
+
+  // Space Governance & Gatekeeping
+  router.patch('/spaces/:slug', guard, async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const userId = getAuthUserId(req);
+      const space = await requireSpaceBySlug(services, req.params.slug as string, userId);
+      const input = UpdateSpaceInputSchema.parse(req.body);
+      const updated = await services.spaceService.updateSpace(
+        space.id,
+        userId,
+        input,
+        req.user?.role,
+      );
+      res.status(200).json(updated);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.get(
+    '/spaces/:slug/members',
+    guard,
+    async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        const userId = getAuthUserId(req);
+        const space = await requireSpaceBySlug(services, req.params.slug as string, userId);
+        const members = await services.spaceService.listMembers(space.id, userId, req.user?.role);
+        res.status(200).json({ members });
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
+
+  router.patch(
+    '/spaces/:slug/members/:userId/role',
+    guard,
+    async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        const userId = getAuthUserId(req);
+        const space = await requireSpaceBySlug(services, req.params.slug as string, userId);
+        const input = UpdateSpaceMemberRoleInputSchema.parse(req.body);
+        await services.spaceService.setMemberRole(
+          space.id,
+          userId,
+          req.params.userId as string,
+          input.role,
+          req.user?.role,
+        );
+        res.status(200).json({ status: 'ok' });
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
+
+  router.post(
+    '/spaces/:slug/transfer-ownership',
+    guard,
+    async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        const userId = getAuthUserId(req);
+        const space = await requireSpaceBySlug(services, req.params.slug as string, userId);
+        const input = TransferSpaceOwnershipInputSchema.parse(req.body);
+        await services.spaceService.transferOwnership(
+          space.id,
+          userId,
+          input.newCreatorId,
+          req.user?.role,
+        );
+        res.status(200).json({ status: 'ok' });
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
+
+  router.get(
+    '/spaces/:slug/bans',
+    guard,
+    async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        const userId = getAuthUserId(req);
+        const space = await requireSpaceBySlug(services, req.params.slug as string, userId);
+        const bans = await services.spaceService.listBans(space.id, userId, req.user?.role);
+        res.status(200).json({ bans });
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
+
+  router.post(
+    '/spaces/:slug/bans',
+    guard,
+    async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        const userId = getAuthUserId(req);
+        const space = await requireSpaceBySlug(services, req.params.slug as string, userId);
+        const input = BanSpaceMemberInputSchema.parse(req.body);
+        const ban = await services.spaceService.banOrMuteMember(
+          space.id,
+          userId,
+          input,
+          req.user?.role,
+        );
+        res.status(201).json({ ban });
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
+
+  router.delete(
+    '/spaces/:slug/bans/:userId',
+    guard,
+    async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        const userId = getAuthUserId(req);
+        const space = await requireSpaceBySlug(services, req.params.slug as string, userId);
+        await services.spaceService.unbanMember(
+          space.id,
+          userId,
+          req.params.userId as string,
+          req.user?.role,
+        );
+        res.status(200).json({ status: 'ok' });
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
+
+  router.post(
+    '/spaces/:slug/join-requests',
+    guard,
+    async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        const userId = getAuthUserId(req);
+        const space = await requireSpaceBySlug(services, req.params.slug as string, userId);
+        const input = CreateJoinRequestInputSchema.parse(req.body ?? {});
+        const requestItem = await services.spaceService.requestJoinSpace(
+          space.id,
+          userId,
+          input.answers,
+        );
+        res.status(201).json({ request: requestItem });
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
+
+  router.get(
+    '/spaces/:slug/join-requests',
+    guard,
+    async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        const userId = getAuthUserId(req);
+        const space = await requireSpaceBySlug(services, req.params.slug as string, userId);
+        const requests = await services.spaceService.listJoinRequests(
+          space.id,
+          userId,
+          req.user?.role,
+        );
+        res.status(200).json({ requests });
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
+
+  router.patch(
+    '/spaces/:slug/join-requests/:requestId',
+    guard,
+    async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        const userId = getAuthUserId(req);
+        const space = await requireSpaceBySlug(services, req.params.slug as string, userId);
+        const input = ReviewJoinRequestInputSchema.parse(req.body);
+        const requestItem = await services.spaceService.reviewJoinRequest(
+          space.id,
+          req.params.requestId as string,
+          userId,
+          input.status,
+          req.user?.role,
+        );
+        res.status(200).json({ request: requestItem });
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
+
+  // Space-level Inline Moderation (CREATOR / MODERATOR / global ADMIN)
+  router.patch(
+    '/spaces/:slug/threads/:id/pin',
+    guard,
+    async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        const userId = getAuthUserId(req);
+        const space = await requireSpaceBySlug(services, req.params.slug as string, userId);
+        const { value } = PinLockBodySchema.parse(req.body);
+        await services.threadService.setThreadPinnedBySpaceMod(
+          space.id,
+          req.params.id as string,
+          userId,
+          value,
+          req.user?.role,
+        );
+        res.status(200).json({ status: 'ok', isPinned: value });
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
+
+  router.patch(
+    '/spaces/:slug/threads/:id/lock',
+    guard,
+    async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        const userId = getAuthUserId(req);
+        const space = await requireSpaceBySlug(services, req.params.slug as string, userId);
+        const { value } = PinLockBodySchema.parse(req.body);
+        await services.threadService.setThreadLockedBySpaceMod(
+          space.id,
+          req.params.id as string,
+          userId,
+          value,
+          req.user?.role,
+        );
+        res.status(200).json({ status: 'ok', isLocked: value });
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
+
+  router.delete(
+    '/spaces/:slug/threads/:id',
+    guard,
+    async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        const userId = getAuthUserId(req);
+        const space = await requireSpaceBySlug(services, req.params.slug as string, userId);
+        await services.threadService.deleteThreadBySpaceMod(
+          space.id,
+          req.params.id as string,
+          userId,
+          req.user?.role,
+        );
+        res.status(200).json({ status: 'ok' });
       } catch (err) {
         next(err);
       }

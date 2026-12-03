@@ -2,12 +2,14 @@ import { TokenManager } from '@acad/auth-service';
 import type { ChatService, PresenceManager, SseManager } from '@acad/chat-service';
 import {
   CreateGroupChannelInputSchema,
+  InviteGroupMembersInputSchema,
   RespondChatRequestInputSchema,
+  RespondGroupInviteInputSchema,
   SendMessageInputSchema,
 } from '@acad/contracts';
 import { type NextFunction, type Request, type Response, Router } from 'express';
 import { z } from 'zod';
-import { authGuard } from '../middleware/auth-guard.js';
+import { type AccessContextVerifier, authGuard } from '../middleware/auth-guard.js';
 
 export interface ChatServices {
   chatService: ChatService;
@@ -43,9 +45,10 @@ function getAuthUserId(req: Request): string {
 export function createChatRouter(
   services: ChatServices,
   jwtSecret: string = TokenManager.DEFAULT_SECRET,
+  accessVerifier?: AccessContextVerifier,
 ): Router {
   const router = Router();
-  const guard = authGuard(jwtSecret);
+  const guard = authGuard(jwtSecret, accessVerifier);
 
   router.get('/channels', guard, async (req: Request, res: Response, next: NextFunction) => {
     try {
@@ -87,6 +90,91 @@ export function createChatRouter(
       next(err);
     }
   });
+
+  router.post(
+    '/channels/:id/invites',
+    guard,
+    async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        const body = InviteGroupMembersInputSchema.parse(req.body);
+        const invites = await services.chatService.inviteToGroup(
+          req.params.id as string,
+          getAuthUserId(req),
+          body.memberIds,
+        );
+        res.status(201).json({ invites });
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
+
+  router.post(
+    '/channels/:id/leave',
+    guard,
+    async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        await services.chatService.leaveChannel(req.params.id as string, getAuthUserId(req));
+        res.status(200).json({ status: 'ok' });
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
+
+  router.get('/group-invites', guard, async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const rawDirection =
+        typeof req.query.direction === 'string' ? req.query.direction : 'incoming';
+      const direction: 'incoming' | 'sent' | 'all' =
+        rawDirection === 'sent' || rawDirection === 'all' ? rawDirection : 'incoming';
+      const result = await services.chatService.listGroupInvites(getAuthUserId(req), direction);
+      if (direction === 'all') {
+        res.status(200).json({
+          invites: result.incoming,
+          incoming: result.incoming,
+          sent: result.sent,
+        });
+      } else if (direction === 'sent') {
+        res.status(200).json({ invites: result.sent });
+      } else {
+        res.status(200).json({ invites: result.incoming });
+      }
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.patch(
+    '/group-invites/:id',
+    guard,
+    async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        const body = RespondGroupInviteInputSchema.parse(req.body);
+        const result = await services.chatService.respondGroupInvite(
+          req.params.id as string,
+          getAuthUserId(req),
+          body.status,
+        );
+        res.status(200).json(result);
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
+
+  router.delete(
+    '/group-invites/:id',
+    guard,
+    async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        await services.chatService.cancelGroupInvite(req.params.id as string, getAuthUserId(req));
+        res.status(200).json({ status: 'ok' });
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
 
   router.get(
     '/channels/:id/messages',
@@ -195,44 +283,68 @@ export function createChatRouter(
     }
   });
 
-  router.get('/events', (req: Request, res: Response): void => {
-    let token: string | null = null;
-    const authHeader = req.headers.authorization;
-    if (authHeader?.startsWith('Bearer ')) {
-      token = authHeader.slice(7).trim();
-    } else if (typeof req.query.token === 'string') {
-      token = req.query.token;
-    }
+  router.get('/events', async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      let token: string | null = null;
+      const authHeader = req.headers.authorization;
+      if (authHeader?.startsWith('Bearer ')) {
+        token = authHeader.slice(7).trim();
+      } else if (typeof req.query.token === 'string') {
+        token = req.query.token;
+      }
 
-    if (!token) {
-      res.setHeader('Content-Type', 'application/problem+json');
-      res.status(401).json({
-        type: 'https://api.acad.vn/errors/unauthorized',
-        title: 'Missing Authorization Token',
-        status: 401,
-        detail: 'A valid access token is required via Authorization header or ?token query string.',
-        instance: req.originalUrl || req.url,
-        correlationId: req.correlationId,
-      });
-      return;
-    }
+      if (!token) {
+        res.setHeader('Content-Type', 'application/problem+json');
+        res.status(401).json({
+          type: 'https://api.acad.vn/errors/unauthorized',
+          title: 'Missing Authorization Token',
+          status: 401,
+          detail:
+            'A valid access token is required via Authorization header or ?token query string.',
+          instance: req.originalUrl || req.url,
+          correlationId: req.correlationId,
+        });
+        return;
+      }
 
-    const payload = TokenManager.verifyAccessToken(token, jwtSecret);
-    if (!payload?.sub) {
-      res.setHeader('Content-Type', 'application/problem+json');
-      res.status(401).json({
-        type: 'https://api.acad.vn/errors/unauthorized',
-        title: 'Invalid or Expired Token',
-        status: 401,
-        detail: 'The provided access token is invalid or has expired.',
-        instance: req.originalUrl || req.url,
-        correlationId: req.correlationId,
-      });
-      return;
-    }
+      const payload = TokenManager.verifyAccessToken(token, jwtSecret);
+      if (!payload?.sub) {
+        res.setHeader('Content-Type', 'application/problem+json');
+        res.status(401).json({
+          type: 'https://api.acad.vn/errors/unauthorized',
+          title: 'Invalid or Expired Token',
+          status: 401,
+          detail: 'The provided access token is invalid or has expired.',
+          instance: req.originalUrl || req.url,
+          correlationId: req.correlationId,
+        });
+        return;
+      }
 
-    services.sseManager.registerClient(payload.sub, res, req);
-    void services.presenceManager.setOnline(payload.sub);
+      if (accessVerifier) {
+        const check = await accessVerifier(payload.sub, payload.sessionId);
+        if (!check.valid) {
+          res.setHeader('Content-Type', 'application/problem+json');
+          res.status(check.status).json({
+            type:
+              check.status === 403
+                ? 'https://api.acad.vn/errors/forbidden'
+                : 'https://api.acad.vn/errors/unauthorized',
+            title: check.title,
+            status: check.status,
+            detail: check.detail,
+            instance: req.originalUrl || req.url,
+            correlationId: req.correlationId,
+          });
+          return;
+        }
+      }
+
+      services.sseManager.registerClient(payload.sub, res, req);
+      void services.presenceManager.setOnline(payload.sub);
+    } catch (err) {
+      next(err);
+    }
   });
 
   router.post(

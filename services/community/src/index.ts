@@ -15,13 +15,21 @@ export {
   DuplicateSlugError,
   type FeedFilter,
   type ICommunityRepository,
+  type SpaceBanEntity,
+  type SpaceBanTypeDb,
   type SpaceEntity,
   type SpaceFlairEntity,
+  type SpaceJoinRequestEntity,
+  type SpaceJoinRequestStatusDb,
+  type SpaceMemberItemEntity,
   type SpaceMembershipEntity,
   type SpaceMembershipRoleDb,
+  type SpaceStatusDb,
   type SpaceTopicStats,
+  type SpaceVisibilityModeDb,
   type ThreadCountersEntity,
   type ThreadEntity,
+  type UserGateInfoEntity,
 } from './repository/community-repository.js';
 export { InMemoryCommunityRepository } from './repository/in-memory-community-repository.js';
 export { PostgresCommunityRepository } from './repository/postgres-community-repository.js';
@@ -33,6 +41,7 @@ export {
 export { FeedService } from './services/feed-service.js';
 export {
   InsufficientSpacePermissionError,
+  SpaceJoinRequestNotFoundError,
   SpaceNotFoundError,
   SpaceService,
 } from './services/space-service.js';

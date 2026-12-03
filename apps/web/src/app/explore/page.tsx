@@ -114,15 +114,15 @@ function ExploreContent() {
   };
 
   return (
-    <AppShell>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+    <AppShell layoutMode="feed">
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
         <section
-          className="surface-card"
           style={{
             display: 'flex',
             flexDirection: 'column',
             gap: '14px',
-            padding: '18px 20px',
+            paddingBottom: '18px',
+            borderBottom: '1px solid var(--border-divider)',
           }}
         >
           <div
@@ -135,13 +135,20 @@ function ExploreContent() {
             }}
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <ExploreIcon size={24} />
+              <ExploreIcon size={22} style={{ color: 'var(--color-brand-secondary)' }} />
               <div>
-                <h1 style={{ fontSize: '20px', fontWeight: 800, color: 'var(--text-primary)' }}>
-                  Khám phá Không gian (Explore Spaces)
+                <h1
+                  style={{
+                    fontSize: '22px',
+                    fontWeight: 800,
+                    letterSpacing: '-0.02em',
+                    color: 'var(--text-primary)',
+                  }}
+                >
+                  Khám phá Không gian
                 </h1>
-                <p style={{ fontSize: '13px', color: 'var(--text-secondary)' }}>
-                  Tìm theo chủ đề học thuật, DevOps hoặc tạo không gian thảo luận của riêng bạn.
+                <p style={{ fontSize: '13px', color: 'var(--text-muted)', marginTop: '2px' }}>
+                  Tìm cộng đồng theo chủ đề học thuật, DevOps hoặc tạo không gian mới.
                 </p>
               </div>
             </div>
@@ -160,10 +167,10 @@ function ExploreContent() {
           {/* Search input */}
           <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
             <SearchIcon
-              size={16}
+              size={15}
               style={{
                 position: 'absolute',
-                left: '12px',
+                left: '14px',
                 color: 'var(--text-muted)',
                 pointerEvents: 'none',
               }}
@@ -173,27 +180,22 @@ function ExploreContent() {
               value={searchText}
               onChange={(e) => setSearchText(e.target.value)}
               placeholder="Lọc không gian theo tên, slug hoặc mô tả..."
-              className="input-field"
-              style={{ paddingLeft: '36px' }}
+              className="reddit-pill-input"
+              style={{ paddingLeft: '38px', borderRadius: 'var(--radius-full)' }}
             />
           </div>
 
-          {/* Topic Pills */}
+          {/* Minimalist Topic Filter Chips */}
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
             <button
               type="button"
               onClick={() => selectTopic('')}
+              className="btn-action"
               style={{
                 padding: '5px 12px',
-                borderRadius: 'var(--radius-full)',
-                border: !selectedTopic
-                  ? '1px solid var(--border-focus)'
-                  : '1px solid var(--border-subtle)',
-                backgroundColor: !selectedTopic ? 'var(--bg-pill-hover)' : 'var(--bg-subtle)',
-                color: !selectedTopic ? 'var(--color-brand)' : 'var(--text-secondary)',
-                fontSize: '12px',
+                backgroundColor: !selectedTopic ? 'var(--color-brand-tint)' : 'var(--bg-pill)',
+                color: !selectedTopic ? 'var(--color-brand-secondary)' : 'var(--text-secondary)',
                 fontWeight: !selectedTopic ? 700 : 500,
-                cursor: 'pointer',
               }}
             >
               Tất cả chủ đề
@@ -205,17 +207,12 @@ function ExploreContent() {
                   key={t.topic}
                   type="button"
                   onClick={() => selectTopic(t.topic)}
+                  className="btn-action"
                   style={{
                     padding: '5px 12px',
-                    borderRadius: 'var(--radius-full)',
-                    border: active
-                      ? '1px solid var(--border-focus)'
-                      : '1px solid var(--border-subtle)',
-                    backgroundColor: active ? 'var(--bg-pill-hover)' : 'var(--bg-subtle)',
-                    color: active ? 'var(--color-brand)' : 'var(--text-secondary)',
-                    fontSize: '12px',
+                    backgroundColor: active ? 'var(--color-brand-tint)' : 'var(--bg-pill)',
+                    color: active ? 'var(--color-brand-secondary)' : 'var(--text-secondary)',
                     fontWeight: active ? 700 : 500,
-                    cursor: 'pointer',
                   }}
                 >
                   {t.topic} ({t.spacesCount})
@@ -226,13 +223,12 @@ function ExploreContent() {
         </section>
 
         {loading ? (
-          <div className="surface-card" style={{ color: 'var(--text-muted)', fontSize: '13.5px' }}>
+          <div style={{ padding: '40px 0', color: 'var(--text-muted)', fontSize: '13.5px' }}>
             Đang tải danh sách không gian...
           </div>
         ) : spaces.length === 0 ? (
           <div
-            className="surface-card"
-            style={{ textAlign: 'center', padding: '28px 20px', color: 'var(--text-secondary)' }}
+            style={{ textAlign: 'center', padding: '44px 20px', color: 'var(--text-secondary)' }}
           >
             Không tìm thấy không gian phù hợp bộ lọc hiện tại.
           </div>
@@ -241,7 +237,7 @@ function ExploreContent() {
             style={{
               display: 'grid',
               gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))',
-              gap: '12px',
+              gap: '14px',
             }}
           >
             {spaces.map((space) => (
@@ -250,6 +246,7 @@ function ExploreContent() {
                 data-testid={`explore-space-card-${space.slug}`}
                 className="surface-card"
                 style={{
+                  padding: '18px',
                   display: 'flex',
                   flexDirection: 'column',
                   justifyContent: 'space-between',

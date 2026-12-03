@@ -3,8 +3,14 @@ import { z } from 'zod';
 export const ChatChannelTypeSchema = z.enum(['DIRECT', 'GROUP']);
 export type ChatChannelType = z.infer<typeof ChatChannelTypeSchema>;
 
+export const ChatMemberRoleSchema = z.enum(['OWNER', 'ADMIN', 'MEMBER']);
+export type ChatMemberRole = z.infer<typeof ChatMemberRoleSchema>;
+
 export const ChatRequestStatusSchema = z.enum(['PENDING', 'ACCEPTED', 'IGNORED', 'BLOCKED']);
 export type ChatRequestStatus = z.infer<typeof ChatRequestStatusSchema>;
+
+export const ChatGroupInviteStatusSchema = z.enum(['PENDING', 'ACCEPTED', 'DECLINED', 'BLOCKED']);
+export type ChatGroupInviteStatus = z.infer<typeof ChatGroupInviteStatusSchema>;
 
 export const ChatAttachmentSchema = z.object({
   type: z.enum(['IMAGE', 'FILE', 'THREAD_CARD', 'CODE_SNIPPET']),
@@ -29,12 +35,22 @@ export const ChatMessageSchema = z.object({
 });
 export type ChatMessage = z.infer<typeof ChatMessageSchema>;
 
+export const ChatMemberSummarySchema = z.object({
+  id: z.string().uuid(),
+  username: z.string(),
+  avatarUrl: z.string().url().nullable().optional(),
+});
+export type ChatMemberSummary = z.infer<typeof ChatMemberSummarySchema>;
+
 export const ChatChannelSchema = z.object({
   id: z.string().uuid(),
   type: ChatChannelTypeSchema,
   name: z.string().nullable().optional(),
   creatorId: z.string().uuid(),
-  membersCount: z.number().int().default(2),
+  membersCount: z.number().int().default(1),
+  pendingInvitesCount: z.number().int().default(0).optional(),
+  myRole: ChatMemberRoleSchema.optional(),
+  otherMember: ChatMemberSummarySchema.nullable().optional(),
   lastMessage: ChatMessageSchema.nullable().optional(),
   unreadCount: z.number().int().default(0),
   createdAt: z.string().datetime(),
@@ -47,6 +63,32 @@ export const CreateGroupChannelInputSchema = z.object({
   memberIds: z.array(z.string().uuid()).min(1).max(50),
 });
 export type CreateGroupChannelInput = z.infer<typeof CreateGroupChannelInputSchema>;
+
+export const InviteGroupMembersInputSchema = z.object({
+  memberIds: z.array(z.string().uuid()).min(1).max(50),
+});
+export type InviteGroupMembersInput = z.infer<typeof InviteGroupMembersInputSchema>;
+
+export const ChatGroupInviteSchema = z.object({
+  id: z.string().uuid(),
+  channelId: z.string().uuid(),
+  channelName: z.string(),
+  inviterId: z.string().uuid(),
+  inviterUsername: z.string(),
+  inviterAvatarUrl: z.string().url().nullable().optional(),
+  inviteeId: z.string().uuid(),
+  inviteeUsername: z.string().optional(),
+  inviteeAvatarUrl: z.string().url().nullable().optional(),
+  status: ChatGroupInviteStatusSchema,
+  createdAt: z.string().datetime(),
+  updatedAt: z.string().datetime().optional(),
+});
+export type ChatGroupInvite = z.infer<typeof ChatGroupInviteSchema>;
+
+export const RespondGroupInviteInputSchema = z.object({
+  status: z.enum(['ACCEPTED', 'DECLINED', 'BLOCKED']),
+});
+export type RespondGroupInviteInput = z.infer<typeof RespondGroupInviteInputSchema>;
 
 export const SendMessageInputSchema = z
   .object({

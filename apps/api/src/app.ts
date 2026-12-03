@@ -56,6 +56,10 @@ export function createApp(options: AppOptions): Application {
   app.use('/', healthzRouter);
   app.use('/api/v1', healthzRouter);
 
+  const accessVerifier = (userId: string, sessionId: string) =>
+    options.authService.verifyAccessContext(userId, sessionId);
+  const guard = authGuard(jwtSecret, accessVerifier);
+
   const authRouter = createAuthRouter(options.authService, jwtSecret);
   if (shouldRateLimit) {
     const authLimiter = authRateLimiter(options.redis);
@@ -67,19 +71,22 @@ export function createApp(options: AppOptions): Application {
   }
 
   if (options.communityServices) {
-    const communityRouter = createCommunityRouter(options.communityServices, jwtSecret);
+    const communityRouter = createCommunityRouter(
+      options.communityServices,
+      jwtSecret,
+      accessVerifier,
+    );
     app.use('/', communityRouter);
     app.use('/api/v1', communityRouter);
   }
 
   if (options.chatServices) {
-    const chatRouter = createChatRouter(options.chatServices, jwtSecret);
+    const chatRouter = createChatRouter(options.chatServices, jwtSecret, accessVerifier);
     app.use('/chat', chatRouter);
     app.use('/api/v1/chat', chatRouter);
   }
 
   if (options.moderationService) {
-    const guard = authGuard(jwtSecret);
     const reportRouter = createReportRouter(options.moderationService);
     if (shouldRateLimit) {
       const reportLimiter = interactionRateLimiter(options.redis);

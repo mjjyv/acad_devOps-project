@@ -4,7 +4,9 @@ import { HttpError } from '@acad/auth-client';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { type FormEvent, useEffect, useState } from 'react';
+import { PasswordInput } from '@/components/auth/password-input';
 import { AppShell } from '@/components/layout/app-shell';
+import { SynapseLogo } from '@/components/ui/icons';
 import { useAuth } from '@/lib/auth/auth-context';
 
 function extractAuthError(err: unknown): string {
@@ -48,23 +50,28 @@ export default function LoginPage() {
   };
 
   return (
-    <AppShell hideRightRail>
+    <AppShell layoutMode="focused">
       <section
         className="surface-card"
         style={{
-          maxWidth: '460px',
-          margin: '24px auto',
-          padding: '24px',
+          maxWidth: '420px',
+          width: '100%',
+          margin: '32px auto',
+          padding: '32px 28px',
+          borderRadius: 'var(--radius-lg)',
           display: 'flex',
           flexDirection: 'column',
-          gap: '16px',
+          gap: '18px',
         }}
       >
-        <div>
-          <h1 style={{ fontSize: '20px', fontWeight: 700, color: 'var(--text-primary)' }}>
-            Đăng nhập SYNAPSE
-          </h1>
-          <p style={{ fontSize: '13px', color: 'var(--text-secondary)', marginTop: '4px' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <SynapseLogo size={26} />
+            <h1 style={{ fontSize: '21px', fontWeight: 800, color: 'var(--text-primary)' }}>
+              Đăng nhập SYNAPSE
+            </h1>
+          </div>
+          <p style={{ fontSize: '13px', color: 'var(--text-secondary)' }}>
             Sử dụng username hoặc email đã đăng ký cùng mật khẩu của bạn.
           </p>
         </div>
@@ -75,7 +82,7 @@ export default function LoginPage() {
         >
           <label style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
             <span style={{ fontSize: '12.5px', fontWeight: 600, color: 'var(--text-secondary)' }}>
-              Username hoặc Email
+              Username hoặc Email <span style={{ color: 'var(--color-danger)' }}>*</span>
             </span>
             <input
               name="identifier"
@@ -85,23 +92,22 @@ export default function LoginPage() {
               value={identifier}
               onChange={(e) => setIdentifier(e.target.value)}
               placeholder="vd: alice_dev"
-              className="input-field"
+              className="reddit-pill-input"
             />
           </label>
 
-          <label style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+          <label
+            htmlFor="login-password-input"
+            style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}
+          >
             <span style={{ fontSize: '12.5px', fontWeight: 600, color: 'var(--text-secondary)' }}>
-              Mật khẩu
+              Mật khẩu <span style={{ color: 'var(--color-danger)' }}>*</span>
             </span>
-            <input
-              name="password"
-              type="password"
-              required
-              autoComplete="current-password"
+            <PasswordInput
+              id="login-password-input"
               value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="••••••••"
-              className="input-field"
+              onChange={setPassword}
+              autoComplete="current-password"
             />
           </label>
 
@@ -124,7 +130,7 @@ export default function LoginPage() {
             type="submit"
             disabled={submitting}
             className="btn-primary"
-            style={{ width: '100%', padding: '10px 16px', marginTop: '4px' }}
+            style={{ width: '100%', padding: '12px 18px', fontSize: '14px', marginTop: '4px' }}
           >
             {submitting ? 'Đang xác thực...' : 'Đăng nhập'}
           </button>

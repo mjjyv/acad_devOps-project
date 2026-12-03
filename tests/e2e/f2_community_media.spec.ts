@@ -65,7 +65,8 @@ test.describe('Phase F2 Real-User Community, Image Upload & ltree Comments E2E',
       .click();
     await expect(page).toHaveURL(/\/submit\?space=kubernetes/);
 
-    // 6. Compose MEDIA thread with real binary PNG upload
+    // 6. Verify Update-01: space context locked to s/kubernetes & image preserved when switching MEDIA -> TEXT
+    await expect(page.getByTestId('locked-space-badge')).toContainText('s/kubernetes');
     const postTitle = `F2 Real PNG Upload & Depth 8 ltree Verify ${RUN_ID}`;
     await page.getByRole('button', { name: 'Hình ảnh (MEDIA)' }).click();
     await page.locator('input[name="title"]').fill(postTitle);
@@ -84,6 +85,11 @@ test.describe('Phase F2 Real-User Community, Image Upload & ltree Comments E2E',
     const uploadRes = await uploadPromise;
     expect(uploadRes.status()).toBe(200);
 
+    await expect(page.getByTestId('uploaded-media-preview').locator('img')).toBeVisible();
+
+    // Switch back to TEXT tab before publishing: image must remain attached and be published!
+    await page.getByRole('button', { name: 'Văn bản (TEXT)' }).click();
+    await expect(page.getByTestId('attached-media-tray')).toBeVisible();
     await expect(page.getByTestId('uploaded-media-preview').locator('img')).toBeVisible();
 
     await page.getByRole('button', { name: 'Đăng bài viết' }).click();

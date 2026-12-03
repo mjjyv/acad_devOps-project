@@ -2,6 +2,7 @@
 
 import type {
   ChatChannel,
+  ChatGroupInvite,
   ChatMessage,
   ChatRequest,
   CreateGroupChannelInput,
@@ -34,6 +35,8 @@ interface ChatContextValue {
   setSelectedChannelId: (id: string | null) => void;
   incomingRequests: ChatRequest[];
   sentRequests: ChatRequest[];
+  incomingGroupInvites: ChatGroupInvite[];
+  sentGroupInvites: ChatGroupInvite[];
   unreadTotal: number;
   messages: ChatMessage[];
   loadingMessages: boolean;
@@ -50,12 +53,20 @@ interface ChatContextValue {
   respondRequest: (requestId: string, status: 'ACCEPTED' | 'IGNORED' | 'BLOCKED') => Promise<void>;
   cancelRequest: (requestId: string) => Promise<void>;
   createGroup: (input: CreateGroupChannelInput) => Promise<ChatChannel>;
+  respondGroupInvite: (
+    inviteId: string,
+    status: 'ACCEPTED' | 'DECLINED' | 'BLOCKED',
+  ) => Promise<void>;
+  cancelGroupInvite: (inviteId: string) => Promise<void>;
+  inviteToGroup: (channelId: string, memberIds: string[]) => Promise<ChatGroupInvite[]>;
+  leaveChannel: (channelId: string) => Promise<void>;
   markRead: (channelId: string) => Promise<void>;
   sendTyping: (isTyping: boolean) => void;
   typingUsers: string[];
   onlineMap: Record<string, boolean>;
   refreshChannels: () => Promise<void>;
   refreshRequests: () => Promise<void>;
+  refreshGroupInvites: () => Promise<void>;
 }
 
 const ChatContext = createContext<ChatContextValue | undefined>(undefined);
@@ -68,6 +79,8 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const [selectedChannelId, setSelectedChannelId] = useState<string | null>(null);
   const [incomingRequests, setIncomingRequests] = useState<ChatRequest[]>([]);
   const [sentRequests, setSentRequests] = useState<ChatRequest[]>([]);
+  const [incomingGroupInvites, setIncomingGroupInvites] = useState<ChatGroupInvite[]>([]);
+  const [sentGroupInvites, setSentGroupInvites] = useState<ChatGroupInvite[]>([]);
 
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [loadingMessages, setLoadingMessages] = useState(false);
@@ -114,18 +127,36 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     }
   }, [isAuthenticated]);
 
+  const refreshGroupInvites = useCallback(async () => {
+    if (!isAuthenticated) {
+      setIncomingGroupInvites([]);
+      setSentGroupInvites([]);
+      return;
+    }
+    try {
+      const res = await ChatApi.getGroupInvites('all');
+      setIncomingGroupInvites(Array.isArray(res.incoming) ? res.incoming : []);
+      setSentGroupInvites(Array.isArray(res.sent) ? res.sent : []);
+    } catch {
+      // transient
+    }
+  }, [isAuthenticated]);
+
   useEffect(() => {
     if (isAuthenticated) {
       void refreshChannels();
       void refreshRequests();
+      void refreshGroupInvites();
     } else {
       setChannels([]);
       setSelectedChannelId(null);
       setIncomingRequests([]);
       setSentRequests([]);
+      setIncomingGroupInvites([]);
+      setSentGroupInvites([]);
       setMessages([]);
     }
-  }, [isAuthenticated, refreshChannels, refreshRequests]);
+  }, [isAuthenticated, refreshChannels, refreshRequests, refreshGroupInvites]);
 
   // 2. Load Messages for Active Channel
   const loadChannelMessages = useCallback(async (channelId: string, cursor?: string) => {
@@ -284,6 +315,34 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       }
     });
 
+    sse.addEventListener('group_invite:new', (event: MessageEvent) => {
+      try {
+        const invite = JSON.parse(event.data) as ChatGroupInvite;
+        setIncomingGroupInvites((prev) => [invite, ...prev.filter((i) => i.id !== invite.id)]);
+        showToast(
+          `Lời mời tham gia nhóm "${invite.channelName}" từ u/${invite.inviterUsername}`,
+          'info',
+        );
+      } catch {
+        // ignore
+      }
+    });
+
+    sse.addEventListener('group_invite:updated', (event: MessageEvent) => {
+      try {
+        const invite = JSON.parse(event.data) as ChatGroupInvite;
+        setIncomingGroupInvites((prev) => prev.filter((i) => i.id !== invite.id));
+        setSentGroupInvites((prev) =>
+          prev.map((i) => (i.id === invite.id ? { ...i, status: invite.status } : i)),
+        );
+        if (invite.status === 'ACCEPTED') {
+          void refreshChannels();
+        }
+      } catch {
+        // ignore
+      }
+    });
+
     return () => {
       sse.close();
       sseRef.current = null;
@@ -308,10 +367,13 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     if (!isAuthenticated || channels.length === 0) return;
 
     const checkPresence = async () => {
-      const userIds = channels
-        .map((c) => c.creatorId)
-        .filter((id) => id && id !== user?.id)
-        .slice(0, 30);
+      const userIds = Array.from(
+        new Set(
+          channels
+            .map((c) => (c.type === 'DIRECT' && c.otherMember ? c.otherMember.id : c.creatorId))
+            .filter((id) => Boolean(id) && id !== user?.id),
+        ),
+      ).slice(0, 30);
       if (userIds.length > 0) {
         try {
           const statuses = await ChatApi.getPresenceBatch(userIds);
@@ -381,12 +443,55 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     setSentRequests((prev) => prev.filter((r) => r.id !== requestId));
   }, []);
 
-  const createGroup = useCallback(async (input: CreateGroupChannelInput) => {
-    const res = await ChatApi.createGroupChannel(input.name, input.memberIds);
-    setChannels((prev) => [res.channel, ...prev]);
-    setSelectedChannelId(res.channel.id);
-    return res.channel;
+  const createGroup = useCallback(
+    async (input: CreateGroupChannelInput) => {
+      const res = await ChatApi.createGroupChannel(input.name, input.memberIds);
+      setChannels((prev) => [res.channel, ...prev.filter((c) => c.id !== res.channel.id)]);
+      setSelectedChannelId(res.channel.id);
+      void refreshGroupInvites();
+      return res.channel;
+    },
+    [refreshGroupInvites],
+  );
+
+  const respondGroupInvite = useCallback(
+    async (inviteId: string, status: 'ACCEPTED' | 'DECLINED' | 'BLOCKED') => {
+      const res = await ChatApi.respondGroupInvite(inviteId, status);
+      setIncomingGroupInvites((prev) => prev.filter((i) => i.id !== inviteId));
+      if (res.channel) {
+        const channel = res.channel;
+        setChannels((prev) => [channel, ...prev.filter((c) => c.id !== channel.id)]);
+        setSelectedChannelId(channel.id);
+      }
+    },
+    [],
+  );
+
+  const cancelGroupInvite = useCallback(async (inviteId: string) => {
+    await ChatApi.cancelGroupInvite(inviteId);
+    setSentGroupInvites((prev) => prev.filter((i) => i.id !== inviteId));
   }, []);
+
+  const inviteToGroup = useCallback(
+    async (channelId: string, memberIds: string[]) => {
+      const res = await ChatApi.inviteToGroup(channelId, memberIds);
+      void refreshGroupInvites();
+      void refreshChannels();
+      return res.invites;
+    },
+    [refreshChannels, refreshGroupInvites],
+  );
+
+  const leaveChannel = useCallback(
+    async (channelId: string) => {
+      await ChatApi.leaveChannel(channelId);
+      setChannels((prev) => prev.filter((c) => c.id !== channelId));
+      if (selectedChannelId === channelId) {
+        setSelectedChannelId(null);
+      }
+    },
+    [selectedChannelId],
+  );
 
   const markRead = useCallback(async (channelId: string) => {
     await ChatApi.markChannelAsRead(channelId);
@@ -423,8 +528,8 @@ export function ChatProvider({ children }: { children: ReactNode }) {
 
   const unreadTotal = useMemo(() => {
     const channelUnreads = channels.reduce((sum, c) => sum + (c.unreadCount || 0), 0);
-    return channelUnreads + incomingRequests.length;
-  }, [channels, incomingRequests]);
+    return channelUnreads + incomingRequests.length + incomingGroupInvites.length;
+  }, [channels, incomingRequests, incomingGroupInvites]);
 
   const activeTypingUsers = useMemo(() => {
     if (!selectedChannelId) return [];
@@ -443,6 +548,8 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         setSelectedChannelId,
         incomingRequests,
         sentRequests,
+        incomingGroupInvites,
+        sentGroupInvites,
         unreadTotal,
         messages,
         loadingMessages,
@@ -453,12 +560,17 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         respondRequest,
         cancelRequest,
         createGroup,
+        respondGroupInvite,
+        cancelGroupInvite,
+        inviteToGroup,
+        leaveChannel,
         markRead,
         sendTyping,
         typingUsers: activeTypingUsers,
         onlineMap,
         refreshChannels,
         refreshRequests,
+        refreshGroupInvites,
       }}
     >
       {children}

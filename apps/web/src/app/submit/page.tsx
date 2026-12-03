@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { type ChangeEvent, type FormEvent, Suspense, useEffect, useState } from 'react';
 import { AppShell } from '@/components/layout/app-shell';
 import { CloseIcon, ImageIcon } from '@/components/ui/icons';
+import { MarkdownContent } from '@/components/ui/markdown-content';
 import { extractApiErrorMessage } from '@/lib/api/client';
 import { CommunityApi, resolveRenderableMediaUrl } from '@/lib/api/community';
 import { useAuth } from '@/lib/auth/auth-context';
@@ -23,13 +24,18 @@ interface UploadedMediaItem {
 function SubmitComposerContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const initialSpaceSlug = searchParams.get('space') ?? '';
+  const initialSpaceSlug = (searchParams.get('space') ?? '').trim();
 
   const { isAuthenticated, isLoading: authLoading, openAuthModal } = useAuth();
   const { showToast } = useUI();
 
+  const [lockedToSpace, setLockedToSpace] = useState(Boolean(initialSpaceSlug));
+  const [lockedSpaceInfo, setLockedSpaceInfo] = useState<Space | null>(null);
+  const [spaceQuery, setSpaceQuery] = useState('');
+  const [spaceDropdownOpen, setSpaceDropdownOpen] = useState(false);
   const [spaces, setSpaces] = useState<Space[]>([]);
   const [selectedSlug, setSelectedSlug] = useState(initialSpaceSlug);
+  const [selectedSpaceName, setSelectedSpaceName] = useState('');
   const [flairs, setFlairs] = useState<SpaceFlair[]>([]);
   const [flairId, setFlairId] = useState('');
 
@@ -42,28 +48,72 @@ function SubmitComposerContent() {
 
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [editorTab, setEditorTab] = useState<'write' | 'preview'>('write');
 
+  // Lock to context space when ?space=<slug> is present
   useEffect(() => {
-    let active = true;
-    async function loadSpaces() {
-      try {
-        const list = await CommunityApi.getSpaces(50, 0);
-        if (!active) return;
-        setSpaces(list);
-        if (initialSpaceSlug && list.some((s) => s.slug === initialSpaceSlug)) {
-          setSelectedSlug(initialSpaceSlug);
-        } else if (!selectedSlug && list.length > 0 && list[0]) {
-          setSelectedSlug(list[0].slug);
-        }
-      } catch {
-        // leave spaces empty
-      }
+    if (!initialSpaceSlug) {
+      setLockedToSpace(false);
+      setLockedSpaceInfo(null);
+      return;
     }
-    void loadSpaces();
+    setLockedToSpace(true);
+    setSelectedSlug(initialSpaceSlug);
+    let active = true;
+    CommunityApi.getSpaceBySlug(initialSpaceSlug)
+      .then((space) => {
+        if (!active) return;
+        setLockedSpaceInfo(space);
+        setSelectedSpaceName(space.name);
+      })
+      .catch(() => {
+        // fallback to slug label
+      });
     return () => {
       active = false;
     };
-  }, [initialSpaceSlug, selectedSlug]);
+  }, [initialSpaceSlug]);
+
+  // Searchable community picker (joined priority + live search) when not locked to a Space
+  useEffect(() => {
+    if (lockedToSpace) return;
+    let active = true;
+    const cleanQ = spaceQuery.trim();
+    const timer = setTimeout(
+      async () => {
+        try {
+          if (cleanQ) {
+            const matched = await CommunityApi.getSpaces(20, 0, { q: cleanQ });
+            if (active) setSpaces(matched);
+          } else {
+            const [joinedList, popularList] = await Promise.all([
+              isAuthenticated
+                ? CommunityApi.getSpaces(20, 0, { joined: true })
+                : Promise.resolve([]),
+              CommunityApi.getSpaces(20, 0),
+            ]);
+            if (!active) return;
+            const seen = new Set<string>();
+            const merged: Space[] = [];
+            for (const s of [...joinedList, ...popularList]) {
+              if (!seen.has(s.id)) {
+                seen.add(s.id);
+                merged.push(s);
+              }
+            }
+            setSpaces(merged);
+          }
+        } catch {
+          if (active) setSpaces([]);
+        }
+      },
+      cleanQ ? 200 : 0,
+    );
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [lockedToSpace, spaceQuery, isAuthenticated]);
 
   useEffect(() => {
     if (!selectedSlug) {
@@ -147,15 +197,17 @@ function SubmitComposerContent() {
     setSubmitting(true);
     setErrorMsg(null);
     try {
+      const mediaUrls = uploadedMedia.map((m) => m.publicUrl);
+      const effectiveThreadType: ThreadType =
+        mediaUrls.length > 0 && threadType === 'TEXT' ? 'MEDIA' : threadType;
+
       const created = await CommunityApi.createThread(selectedSlug, {
         title: title.trim(),
-        threadType,
+        threadType: effectiveThreadType,
         ...(flairId ? { flairId } : {}),
         ...(contentText.trim() ? { contentText: contentText.trim() } : {}),
         ...(threadType === 'LINK' && linkUrl.trim() ? { linkUrl: linkUrl.trim() } : {}),
-        ...(threadType === 'MEDIA' && uploadedMedia.length > 0
-          ? { mediaUrls: uploadedMedia.map((m) => m.publicUrl) }
-          : {}),
+        ...(mediaUrls.length > 0 ? { mediaUrls } : {}),
       });
       showToast('Đăng bài viết thành công', 'success');
       router.push(`/threads/${created.id}`);
@@ -167,22 +219,48 @@ function SubmitComposerContent() {
   };
 
   return (
-    <AppShell>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-        <section className="surface-card" style={{ padding: '20px' }}>
-          <h1 style={{ fontSize: '20px', fontWeight: 800, color: 'var(--text-primary)' }}>
-            Tạo bài viết mới
-          </h1>
-          <p style={{ fontSize: '13px', color: 'var(--text-secondary)', marginTop: '4px' }}>
-            Hỗ trợ bài viết văn bản, chia sẻ liên kết hoặc tải ảnh nhị phân thật lên Storage.
-          </p>
+    <AppShell layoutMode="focused">
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
+        <section
+          style={{
+            paddingBottom: '14px',
+            borderBottom: '1px solid var(--border-divider)',
+            display: 'flex',
+            alignItems: 'baseline',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: '8px',
+          }}
+        >
+          <div>
+            <h1
+              style={{
+                fontSize: '24px',
+                fontWeight: 800,
+                letterSpacing: '-0.02em',
+                color: 'var(--text-primary)',
+              }}
+            >
+              Tạo bài viết mới
+            </h1>
+            <p style={{ fontSize: '13.5px', color: 'var(--text-muted)', marginTop: '4px' }}>
+              Soạn thảo Markdown, chia sẻ liên kết hoặc đính kèm hình ảnh.
+            </p>
+          </div>
+          {selectedSlug && (
+            <Link
+              href={`/s/${selectedSlug}`}
+              style={{ fontSize: '13px', color: 'var(--text-secondary)', textDecoration: 'none' }}
+            >
+              ← Quay về s/{selectedSlug}
+            </Link>
+          )}
         </section>
 
         {!authLoading && !isAuthenticated ? (
           <section
-            className="surface-card"
             style={{
-              padding: '28px 20px',
+              padding: '44px 20px',
               textAlign: 'center',
               display: 'flex',
               flexDirection: 'column',
@@ -205,8 +283,7 @@ function SubmitComposerContent() {
         ) : (
           <form
             onSubmit={handleSubmit}
-            className="surface-card"
-            style={{ padding: '20px', display: 'flex', flexDirection: 'column', gap: '14px' }}
+            style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}
           >
             {/* Space & Flair selectors */}
             <div
@@ -214,31 +291,182 @@ function SubmitComposerContent() {
                 display: 'grid',
                 gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
                 gap: '12px',
+                alignItems: 'start',
               }}
             >
-              <label style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                <span
-                  style={{ fontSize: '12.5px', fontWeight: 600, color: 'var(--text-secondary)' }}
-                >
+              <div
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '6px',
+                  position: 'relative',
+                }}
+              >
+                <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)' }}>
                   Không gian đăng bài (Space)
                 </span>
-                <select
-                  name="spaceSlug"
-                  required
-                  value={selectedSlug}
-                  onChange={(e) => setSelectedSlug(e.target.value)}
-                  className="input-field"
-                >
-                  <option value="" disabled>
-                    -- Chọn Space --
-                  </option>
-                  {spaces.map((s) => (
-                    <option key={s.id} value={s.slug}>
-                      s/{s.slug} — {s.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
+
+                {lockedToSpace && selectedSlug ? (
+                  <div
+                    data-testid="locked-space-badge"
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: '10px',
+                      padding: '8px 12px',
+                      borderRadius: 'var(--radius-md)',
+                      border: '1px solid var(--border-divider)',
+                      backgroundColor: 'var(--bg-subtle)',
+                    }}
+                  >
+                    <div style={{ minWidth: 0 }}>
+                      <div
+                        style={{
+                          fontSize: '13.5px',
+                          fontWeight: 700,
+                          color: 'var(--text-primary)',
+                        }}
+                      >
+                        s/{selectedSlug}
+                      </div>
+                      {(lockedSpaceInfo?.name || selectedSpaceName) && (
+                        <div
+                          style={{
+                            fontSize: '11.5px',
+                            color: 'var(--text-muted)',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            whiteSpace: 'nowrap',
+                          }}
+                        >
+                          {lockedSpaceInfo?.name || selectedSpaceName}
+                        </div>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      data-testid="unlock-space-btn"
+                      onClick={() => {
+                        setLockedToSpace(false);
+                        setSpaceDropdownOpen(true);
+                      }}
+                      className="btn-ghost"
+                      style={{ fontSize: '11.5px', padding: '4px 8px', flexShrink: 0 }}
+                    >
+                      Đổi cộng đồng
+                    </button>
+                  </div>
+                ) : (
+                  <div>
+                    <input
+                      type="text"
+                      data-testid="space-search-input"
+                      value={
+                        selectedSlug && !spaceDropdownOpen
+                          ? `s/${selectedSlug}${selectedSpaceName ? ` — ${selectedSpaceName}` : ''}`
+                          : spaceQuery
+                      }
+                      onFocus={() => {
+                        setSpaceDropdownOpen(true);
+                        if (selectedSlug) setSpaceQuery('');
+                      }}
+                      onChange={(e) => {
+                        setSpaceQuery(e.target.value);
+                        setSpaceDropdownOpen(true);
+                      }}
+                      placeholder="Tìm kiếm không gian (vd: s/kubernetes)..."
+                      className="input-field"
+                    />
+                    {spaceDropdownOpen && (
+                      <div
+                        data-testid="space-search-dropdown"
+                        style={{
+                          marginTop: '4px',
+                          maxHeight: '220px',
+                          overflowY: 'auto',
+                          borderRadius: 'var(--radius-md)',
+                          border: '1px solid var(--border-subtle)',
+                          backgroundColor: 'var(--bg-surface)',
+                          boxShadow: 'var(--shadow-floating)',
+                          display: 'flex',
+                          flexDirection: 'column',
+                        }}
+                      >
+                        {spaces.length === 0 ? (
+                          <div
+                            style={{
+                              padding: '10px 12px',
+                              fontSize: '12px',
+                              color: 'var(--text-muted)',
+                            }}
+                          >
+                            Không tìm thấy không gian phù hợp.
+                          </div>
+                        ) : (
+                          spaces.map((s) => (
+                            <button
+                              key={s.id}
+                              type="button"
+                              data-testid={`space-option-${s.slug}`}
+                              onClick={() => {
+                                setSelectedSlug(s.slug);
+                                setSelectedSpaceName(s.name);
+                                setSpaceQuery('');
+                                setSpaceDropdownOpen(false);
+                              }}
+                              style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                gap: '8px',
+                                padding: '8px 12px',
+                                border: 'none',
+                                borderBottom: '1px solid var(--border-subtle)',
+                                backgroundColor:
+                                  selectedSlug === s.slug
+                                    ? 'var(--bg-surface-hover)'
+                                    : 'transparent',
+                                cursor: 'pointer',
+                                textAlign: 'left',
+                              }}
+                            >
+                              <div style={{ minWidth: 0 }}>
+                                <div
+                                  style={{
+                                    fontSize: '13px',
+                                    fontWeight: 600,
+                                    color: 'var(--text-primary)',
+                                  }}
+                                >
+                                  s/{s.slug}
+                                </div>
+                                <div style={{ fontSize: '11.5px', color: 'var(--text-muted)' }}>
+                                  {s.name}
+                                </div>
+                              </div>
+                              {s.isJoined && (
+                                <span
+                                  style={{
+                                    fontSize: '10.5px',
+                                    fontWeight: 700,
+                                    padding: '2px 7px',
+                                    borderRadius: 'var(--radius-full)',
+                                    backgroundColor: 'var(--bg-pill)',
+                                    color: 'var(--color-brand)',
+                                  }}
+                                >
+                                  Đã tham gia
+                                </span>
+                              )}
+                            </button>
+                          ))
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
 
               <label style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
                 <span
@@ -262,30 +490,31 @@ function SubmitComposerContent() {
               </label>
             </div>
 
-            {/* Post type switcher */}
-            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-              {(['TEXT', 'LINK', 'MEDIA'] as const).map((typeOption) => {
-                const active = threadType === typeOption;
-                return (
-                  <button
-                    key={typeOption}
-                    type="button"
-                    onClick={() => setThreadType(typeOption)}
-                    className={active ? 'btn-primary' : 'btn-ghost'}
-                    style={{ padding: '6px 14px', fontSize: '13px' }}
-                  >
-                    {typeOption === 'TEXT'
-                      ? 'Văn bản (TEXT)'
-                      : typeOption === 'LINK'
-                        ? 'Liên kết (LINK)'
-                        : 'Hình ảnh (MEDIA)'}
-                  </button>
-                );
-              })}
+            {/* Editorial Underline Post Type Switcher */}
+            <div className="editorial-tabs">
+              <div className="editorial-tab-list">
+                {(['TEXT', 'LINK', 'MEDIA'] as const).map((typeOption) => {
+                  const active = threadType === typeOption;
+                  return (
+                    <button
+                      key={typeOption}
+                      type="button"
+                      onClick={() => setThreadType(typeOption)}
+                      className={`editorial-tab-btn${active ? ' editorial-tab-btn--active' : ''}`}
+                    >
+                      {typeOption === 'TEXT'
+                        ? 'Văn bản (TEXT)'
+                        : typeOption === 'LINK'
+                          ? 'Liên kết (LINK)'
+                          : 'Hình ảnh (MEDIA)'}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
-            <label style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-              <span style={{ fontSize: '12.5px', fontWeight: 600, color: 'var(--text-secondary)' }}>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+              <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)' }}>
                 Tiêu đề bài viết (tối thiểu 5 ký tự)
               </span>
               <input
@@ -297,7 +526,17 @@ function SubmitComposerContent() {
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 placeholder="Nhập tiêu đề súc tích, rõ ngữ cảnh..."
-                className="input-field"
+                style={{
+                  width: '100%',
+                  background: 'transparent',
+                  border: 'none',
+                  borderBottom: '1px solid var(--border-divider)',
+                  padding: '10px 2px',
+                  fontSize: '21px',
+                  fontWeight: 700,
+                  color: 'var(--text-primary)',
+                  outline: 'none',
+                }}
               />
             </label>
 
@@ -323,9 +562,9 @@ function SubmitComposerContent() {
             {threadType === 'MEDIA' && (
               <div
                 style={{
-                  border: '1px dashed var(--border-strong)',
+                  border: '1px dashed var(--border-subtle)',
                   borderRadius: 'var(--radius-md)',
-                  padding: '16px',
+                  padding: '18px',
                   backgroundColor: 'var(--bg-subtle)',
                   display: 'flex',
                   flexDirection: 'column',
@@ -436,21 +675,184 @@ function SubmitComposerContent() {
               </div>
             )}
 
-            <label style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-              <span style={{ fontSize: '12.5px', fontWeight: 600, color: 'var(--text-secondary)' }}>
-                Nội dung chi tiết {threadType === 'TEXT' ? '' : '(tùy chọn)'}
-              </span>
-              <textarea
-                name="contentText"
-                rows={6}
-                maxLength={40000}
-                value={contentText}
-                onChange={(e) => setContentText(e.target.value)}
-                placeholder="Trình bày chi tiết vấn đề, cấu hình hoặc ghi chú kỹ thuật..."
-                className="input-field"
-                style={{ resize: 'vertical' }}
-              />
-            </label>
+            {/* Persistent attached-media summary tray when user uploaded images then switched to TEXT or LINK */}
+            {threadType !== 'MEDIA' && uploadedMedia.length > 0 && (
+              <div
+                data-testid="attached-media-tray"
+                style={{
+                  border: '1px solid var(--border-focus)',
+                  borderRadius: 'var(--radius-md)',
+                  padding: '12px',
+                  backgroundColor: 'var(--bg-subtle)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '10px',
+                }}
+              >
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '8px',
+                    flexWrap: 'wrap',
+                  }}
+                >
+                  <span
+                    style={{ fontSize: '12.5px', fontWeight: 600, color: 'var(--color-brand)' }}
+                  >
+                    Đã đính kèm {uploadedMedia.length} hình ảnh — sẽ được đăng cùng bài viết
+                  </span>
+                  <button
+                    type="button"
+                    className="btn-ghost"
+                    onClick={() => setThreadType('MEDIA')}
+                    style={{ fontSize: '11.5px', padding: '4px 8px' }}
+                  >
+                    Thêm / Sửa ảnh
+                  </button>
+                </div>
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(auto-fill, minmax(110px, 1fr))',
+                    gap: '8px',
+                  }}
+                >
+                  {uploadedMedia.map((item) => (
+                    <div
+                      key={item.key}
+                      data-testid="uploaded-media-preview"
+                      style={{
+                        position: 'relative',
+                        borderRadius: 'var(--radius-md)',
+                        overflow: 'hidden',
+                        border: '1px solid var(--border-subtle)',
+                        backgroundColor: 'var(--bg-surface)',
+                      }}
+                    >
+                      <img
+                        src={resolveRenderableMediaUrl(item.publicUrl)}
+                        alt={item.fileName}
+                        style={{
+                          width: '100%',
+                          height: '92px',
+                          objectFit: 'cover',
+                          display: 'block',
+                        }}
+                      />
+                      <button
+                        type="button"
+                        aria-label={`Gỡ ảnh ${item.fileName}`}
+                        onClick={() =>
+                          setUploadedMedia((prev) => prev.filter((m) => m.key !== item.key))
+                        }
+                        style={{
+                          position: 'absolute',
+                          top: '4px',
+                          right: '4px',
+                          backgroundColor: 'rgba(14, 17, 28, 0.85)',
+                          color: '#fff',
+                          border: 'none',
+                          borderRadius: '50%',
+                          width: '22px',
+                          height: '22px',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        <CloseIcon size={12} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  flexWrap: 'wrap',
+                  gap: '8px',
+                }}
+              >
+                <span
+                  style={{ fontSize: '12.5px', fontWeight: 600, color: 'var(--text-secondary)' }}
+                >
+                  Nội dung chi tiết (Hỗ trợ Markdown GFM)
+                  {threadType === 'TEXT' ? '' : ' (tùy chọn)'}
+                </span>
+                <div style={{ display: 'flex', gap: '4px' }}>
+                  <button
+                    type="button"
+                    data-testid="submit-tab-write"
+                    onClick={() => setEditorTab('write')}
+                    className="btn-action"
+                    style={{
+                      fontSize: '12px',
+                      padding: '4px 10px',
+                      backgroundColor: editorTab === 'write' ? 'var(--bg-pill)' : 'transparent',
+                      color: editorTab === 'write' ? 'var(--text-primary)' : 'var(--text-muted)',
+                      fontWeight: editorTab === 'write' ? 600 : 500,
+                    }}
+                  >
+                    Soạn thảo
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="submit-tab-preview"
+                    onClick={() => setEditorTab('preview')}
+                    className="btn-action"
+                    style={{
+                      fontSize: '12px',
+                      padding: '4px 10px',
+                      backgroundColor: editorTab === 'preview' ? 'var(--bg-pill)' : 'transparent',
+                      color: editorTab === 'preview' ? 'var(--text-primary)' : 'var(--text-muted)',
+                      fontWeight: editorTab === 'preview' ? 600 : 500,
+                    }}
+                  >
+                    Xem trước
+                  </button>
+                </div>
+              </div>
+
+              {editorTab === 'write' ? (
+                <textarea
+                  name="contentText"
+                  rows={6}
+                  maxLength={40000}
+                  value={contentText}
+                  onChange={(e) => setContentText(e.target.value)}
+                  placeholder="Trình bày chi tiết vấn đề, cấu hình hoặc ghi chú kỹ thuật (hỗ trợ **bold**, `code`, danh sách...)..."
+                  className="input-field"
+                  style={{ resize: 'vertical' }}
+                />
+              ) : (
+                <div
+                  data-testid="submit-markdown-preview"
+                  style={{
+                    minHeight: '148px',
+                    padding: '12px 14px',
+                    borderRadius: 'var(--radius-md)',
+                    border: '1px solid var(--border-subtle)',
+                    backgroundColor: 'var(--bg-subtle)',
+                  }}
+                >
+                  {contentText.trim() ? (
+                    <MarkdownContent content={contentText} />
+                  ) : (
+                    <span style={{ fontSize: '13px', color: 'var(--text-muted)' }}>
+                      Chưa có nội dung để xem trước.
+                    </span>
+                  )}
+                </div>
+              )}
+            </div>
 
             {errorMsg && (
               <div
@@ -494,8 +896,8 @@ export default function SubmitPage() {
   return (
     <Suspense
       fallback={
-        <AppShell>
-          <div className="surface-card" style={{ color: 'var(--text-muted)', fontSize: '13px' }}>
+        <AppShell layoutMode="focused">
+          <div style={{ padding: '40px 0', color: 'var(--text-muted)', fontSize: '13px' }}>
             Đang khởi tạo trình soạn thảo...
           </div>
         </AppShell>

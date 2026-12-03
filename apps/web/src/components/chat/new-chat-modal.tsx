@@ -110,7 +110,10 @@ export function NewChatModal({
           name: groupName.trim(),
           memberIds: selectedGroupMembers.map((m) => m.id),
         });
-        showToast(`Đã tạo nhóm chat "${groupName.trim()}"`, 'success');
+        showToast(
+          `Đã tạo nhóm "${groupName.trim()}" và gửi ${selectedGroupMembers.length} lời mời tham gia`,
+          'success',
+        );
         onClose();
       }
     } catch (err) {
@@ -184,7 +187,10 @@ export function NewChatModal({
         <div style={{ display: 'flex', gap: '8px' }}>
           <button
             type="button"
-            onClick={() => setMode('direct')}
+            onClick={() => {
+              setMode('direct');
+              setErrorMsg(null);
+            }}
             className={mode === 'direct' ? 'btn-primary' : 'btn-ghost'}
             style={{ flex: 1, padding: '7px 12px', fontSize: '13px' }}
           >
@@ -192,7 +198,11 @@ export function NewChatModal({
           </button>
           <button
             type="button"
-            onClick={() => setMode('group')}
+            data-testid="new-chat-mode-group-btn"
+            onClick={() => {
+              setMode('group');
+              setErrorMsg(null);
+            }}
             className={mode === 'group' ? 'btn-primary' : 'btn-ghost'}
             style={{ flex: 1, padding: '7px 12px', fontSize: '13px' }}
           >
@@ -205,20 +215,28 @@ export function NewChatModal({
           style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}
         >
           {mode === 'group' && (
-            <label style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-              <span style={{ fontSize: '12.5px', fontWeight: 600, color: 'var(--text-secondary)' }}>
-                Tên nhóm chat
-              </span>
-              <input
-                type="text"
-                required
-                maxLength={128}
-                value={groupName}
-                onChange={(e) => setGroupName(e.target.value)}
-                placeholder="vd: DevOps Incident Response"
-                className="input-field"
-              />
-            </label>
+            <>
+              <p style={{ fontSize: '12px', color: 'var(--text-secondary)', margin: 0 }}>
+                Các thành viên được chọn sẽ nhận lời mời vào nhóm và chỉ tham gia khi đồng ý.
+              </p>
+              <label style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                <span
+                  style={{ fontSize: '12.5px', fontWeight: 600, color: 'var(--text-secondary)' }}
+                >
+                  Tên nhóm chat
+                </span>
+                <input
+                  type="text"
+                  data-testid="group-name-input"
+                  required
+                  maxLength={128}
+                  value={groupName}
+                  onChange={(e) => setGroupName(e.target.value)}
+                  placeholder="vd: DevOps Incident Response"
+                  className="input-field"
+                />
+              </label>
+            </>
           )}
 
           {/* User search box */}
@@ -463,7 +481,7 @@ export function NewChatModal({
                 ? 'Đang xử lý...'
                 : mode === 'direct'
                   ? 'Gửi tin nhắn / Lời mời'
-                  : 'Tạo nhóm'}
+                  : 'Tạo nhóm & Gửi lời mời'}
             </button>
           </div>
         </form>

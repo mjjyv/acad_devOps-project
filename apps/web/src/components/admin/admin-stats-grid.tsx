@@ -98,48 +98,55 @@ export function AdminStatsGrid({ stats, loading, onOpenModQueue, onRefresh }: Ad
         data-testid="admin-stats-grid"
         style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
-          gap: '14px',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))',
+          gap: '12px',
         }}
       >
         {cards.map((card) => (
           <div
             key={card.id}
             data-testid={`stat-card-${card.id}`}
-            className="surface-card"
             style={{
               padding: '18px 20px',
+              borderRadius: 'var(--radius-md)',
+              backgroundColor: 'var(--bg-subtle)',
+              border:
+                card.id === 'pending-reports' && stats.pendingReportsCount > 0
+                  ? '1px solid var(--color-warning)'
+                  : '1px solid var(--border-divider)',
               display: 'flex',
               flexDirection: 'column',
-              gap: '8px',
-              boxShadow: 'var(--shadow-sm)',
-              borderColor:
-                card.id === 'pending-reports' && stats.pendingReportsCount > 0
-                  ? 'var(--color-warning)'
-                  : 'var(--border-subtle)',
+              gap: '6px',
             }}
           >
-            <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-secondary)' }}>
+            <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)' }}>
               {card.label}
             </span>
             <strong
               data-testid={`stat-value-${card.id}`}
-              style={{ fontSize: '26px', fontWeight: 800, color: card.color, lineHeight: 1.15 }}
+              style={{
+                fontSize: '28px',
+                fontWeight: 800,
+                letterSpacing: '-0.02em',
+                color: card.color,
+                lineHeight: 1.15,
+              }}
             >
               {card.value}
             </strong>
-            <span style={{ fontSize: '11.5px', color: 'var(--text-muted)' }}>{card.hint}</span>
+            <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>{card.hint}</span>
             {card.clickable && (
               <button
                 type="button"
                 onClick={onOpenModQueue}
-                className="btn-ghost"
+                className="btn-action"
                 style={{
                   marginTop: '4px',
-                  padding: '4px 10px',
-                  fontSize: '12px',
+                  padding: '4px 0',
+                  fontSize: '12.5px',
                   alignSelf: 'flex-start',
-                  color: 'var(--color-brand)',
+                  color: 'var(--color-brand-secondary)',
+                  fontWeight: 600,
                 }}
               >
                 Mở Mod Queue →

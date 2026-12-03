@@ -81,40 +81,49 @@ export function ModQueuePanel({ onResolved }: ModQueuePanelProps) {
     >
       {/* Filters Header */}
       <div
-        className="surface-card"
         style={{
           display: 'flex',
           flexWrap: 'wrap',
           alignItems: 'center',
           justifyContent: 'space-between',
           gap: '12px',
-          padding: '12px 16px',
+          paddingBottom: '12px',
+          borderBottom: '1px solid var(--border-divider)',
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
           <FlagIcon size={16} />
-          <strong style={{ fontSize: '14px' }}>Hàng Đợi Báo Cáo ({total})</strong>
+          <strong style={{ fontSize: '14.5px' }}>Hàng Đợi Báo Cáo ({total})</strong>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-          {(['PENDING', 'RESOLVED', 'DISMISSED', 'ALL'] as const).map((st) => (
-            <button
-              key={st}
-              type="button"
-              data-testid={`mod-filter-status-${st}`}
-              onClick={() => setStatusFilter(st)}
-              className={statusFilter === st ? 'btn-primary' : 'btn-ghost'}
-              style={{ padding: '5px 12px', fontSize: '12px' }}
-            >
-              {st === 'ALL'
-                ? 'Tất cả'
-                : st === 'PENDING'
-                  ? 'Chờ duyệt'
-                  : st === 'RESOLVED'
-                    ? 'Đã xử lý'
-                    : 'Đã bác bỏ'}
-            </button>
-          ))}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap' }}>
+          {(['PENDING', 'RESOLVED', 'DISMISSED', 'ALL'] as const).map((st) => {
+            const active = statusFilter === st;
+            return (
+              <button
+                key={st}
+                type="button"
+                data-testid={`mod-filter-status-${st}`}
+                onClick={() => setStatusFilter(st)}
+                className="btn-action"
+                style={{
+                  padding: '5px 12px',
+                  fontSize: '12.5px',
+                  backgroundColor: active ? 'var(--color-brand-tint)' : 'var(--bg-pill)',
+                  color: active ? 'var(--color-brand-secondary)' : 'var(--text-secondary)',
+                  fontWeight: active ? 600 : 500,
+                }}
+              >
+                {st === 'ALL'
+                  ? 'Tất cả'
+                  : st === 'PENDING'
+                    ? 'Chờ duyệt'
+                    : st === 'RESOLVED'
+                      ? 'Đã xử lý'
+                      : 'Đã bác bỏ'}
+              </button>
+            );
+          })}
 
           <select
             aria-label="Lọc theo loại đối tượng"

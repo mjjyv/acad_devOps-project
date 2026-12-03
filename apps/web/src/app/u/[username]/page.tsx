@@ -95,20 +95,19 @@ export default function PublicUserProfilePage() {
   }, [isOwnProfile, activeTab]);
 
   return (
-    <AppShell>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+    <AppShell layoutMode="feed">
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
         {loading && (
-          <div className="surface-card" style={{ color: 'var(--text-muted)', fontSize: '13.5px' }}>
+          <div style={{ padding: '40px 0', color: 'var(--text-muted)', fontSize: '13.5px' }}>
             Đang tải hồ sơ u/{username}...
           </div>
         )}
 
         {!loading && errorMsg && (
           <section
-            className="surface-card"
             role="alert"
             style={{
-              padding: '28px 20px',
+              padding: '44px 20px',
               textAlign: 'center',
               display: 'flex',
               flexDirection: 'column',
@@ -128,10 +127,10 @@ export default function PublicUserProfilePage() {
 
         {!loading && profile && (
           <section
-            className="surface-card"
             data-testid="public-profile-card"
             style={{
-              padding: '24px',
+              padding: '8px 0 20px',
+              borderBottom: '1px solid var(--border-divider)',
               display: 'flex',
               flexDirection: 'column',
               gap: '16px',
@@ -146,18 +145,18 @@ export default function PublicUserProfilePage() {
                 gap: '16px',
               }}
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
                 <div
                   style={{
-                    width: '56px',
-                    height: '56px',
+                    width: '64px',
+                    height: '64px',
                     borderRadius: 'var(--radius-full)',
                     backgroundColor: 'var(--color-brand)',
                     color: 'var(--text-inverse)',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
-                    fontSize: '22px',
+                    fontSize: '24px',
                     fontWeight: 800,
                     flexShrink: 0,
                   }}
@@ -168,16 +167,22 @@ export default function PublicUserProfilePage() {
                   <div
                     style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}
                   >
-                    <h1 style={{ fontSize: '22px', fontWeight: 800, color: 'var(--text-primary)' }}>
+                    <h1
+                      style={{
+                        fontSize: '24px',
+                        fontWeight: 800,
+                        letterSpacing: '-0.02em',
+                        color: 'var(--text-primary)',
+                      }}
+                    >
                       u/{profile.username}
                     </h1>
                     <span
                       style={{
                         padding: '2px 10px',
                         borderRadius: 'var(--radius-full)',
-                        backgroundColor: 'var(--bg-badge)',
-                        border: '1px solid var(--border-subtle)',
-                        color: 'var(--color-brand)',
+                        backgroundColor: 'var(--color-brand-tint)',
+                        color: 'var(--color-brand-secondary)',
                         fontSize: '11.5px',
                         fontWeight: 700,
                         display: 'inline-flex',
@@ -242,45 +247,39 @@ export default function PublicUserProfilePage() {
               )}
             </div>
 
-            <p style={{ fontSize: '14px', color: 'var(--text-secondary)', lineHeight: 1.6 }}>
+            <p style={{ fontSize: '14.5px', color: 'var(--text-secondary)', lineHeight: 1.6 }}>
               {profile.bio || 'Thành viên chưa cập nhật giới thiệu bản thân.'}
             </p>
 
             <div
               style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))',
-                gap: '12px',
-                borderTop: '1px solid var(--border-divider)',
-                paddingTop: '14px',
+                display: 'flex',
+                flexWrap: 'wrap',
+                alignItems: 'center',
+                gap: '24px',
+                paddingTop: '4px',
               }}
             >
-              <div
-                style={{
-                  padding: '12px',
-                  borderRadius: 'var(--radius-md)',
-                  backgroundColor: 'var(--bg-subtle)',
-                }}
-              >
-                <div style={{ fontSize: '11.5px', color: 'var(--text-muted)' }}>Karma Score</div>
-                <div style={{ fontSize: '20px', fontWeight: 800, color: 'var(--color-brand)' }}>
+              <div>
+                <span
+                  style={{
+                    fontSize: '18px',
+                    fontWeight: 800,
+                    color: 'var(--color-brand-secondary)',
+                  }}
+                >
                   {profile.karmaScore}
-                </div>
+                </span>{' '}
+                <span style={{ fontSize: '13px', color: 'var(--text-muted)' }}>Karma Score</span>
               </div>
 
-              <div
-                style={{
-                  padding: '12px',
-                  borderRadius: 'var(--radius-md)',
-                  backgroundColor: 'var(--bg-subtle)',
-                }}
-              >
-                <div style={{ fontSize: '11.5px', color: 'var(--text-muted)' }}>
-                  Bài viết đã đăng
-                </div>
-                <div style={{ fontSize: '20px', fontWeight: 800, color: 'var(--text-primary)' }}>
+              <div>
+                <span style={{ fontSize: '18px', fontWeight: 800, color: 'var(--text-primary)' }}>
                   {profile.threadsCount}
-                </div>
+                </span>{' '}
+                <span style={{ fontSize: '13px', color: 'var(--text-muted)' }}>
+                  Bài viết đã đăng
+                </span>
               </div>
             </div>
           </section>
@@ -288,51 +287,47 @@ export default function PublicUserProfilePage() {
 
         {!loading && profile && isOwnProfile && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-            <div style={{ display: 'flex', gap: '8px' }}>
-              <button
-                type="button"
-                className={activeTab === 'overview' ? 'btn-primary' : 'btn-ghost'}
-                onClick={() => setActiveTab('overview')}
-                style={{ fontSize: '13px', padding: '6px 14px' }}
-              >
-                Tổng quan
-              </button>
-              <button
-                type="button"
-                className={activeTab === 'saved' ? 'btn-primary' : 'btn-ghost'}
-                onClick={() => setActiveTab('saved')}
-                style={{ fontSize: '13px', padding: '6px 14px' }}
-              >
-                Bài viết đã lưu
-              </button>
-              <button
-                type="button"
-                data-testid="tab-my-reports"
-                className={activeTab === 'reports' ? 'btn-primary' : 'btn-ghost'}
-                onClick={() => setActiveTab('reports')}
-                style={{ fontSize: '13px', padding: '6px 14px' }}
-              >
-                <FlagIcon size={13} />
-                <span>Báo cáo đã gửi</span>
-              </button>
+            <div className="editorial-tabs">
+              <div className="editorial-tab-list">
+                <button
+                  type="button"
+                  className={`editorial-tab-btn${activeTab === 'overview' ? ' editorial-tab-btn--active' : ''}`}
+                  onClick={() => setActiveTab('overview')}
+                >
+                  Tổng quan
+                </button>
+                <button
+                  type="button"
+                  className={`editorial-tab-btn${activeTab === 'saved' ? ' editorial-tab-btn--active' : ''}`}
+                  onClick={() => setActiveTab('saved')}
+                >
+                  Bài viết đã lưu
+                </button>
+                <button
+                  type="button"
+                  data-testid="tab-my-reports"
+                  className={`editorial-tab-btn${activeTab === 'reports' ? ' editorial-tab-btn--active' : ''}`}
+                  onClick={() => setActiveTab('reports')}
+                >
+                  <FlagIcon size={13} />
+                  <span>Báo cáo đã gửi</span>
+                </button>
+              </div>
             </div>
 
             {activeTab === 'saved' && (
-              <div
-                data-testid="saved-threads-list"
-                style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}
-              >
+              <div data-testid="saved-threads-list" className="feed-stream">
                 {loadingSaved ? (
-                  <div
-                    className="surface-card"
-                    style={{ color: 'var(--text-muted)', fontSize: '13px' }}
-                  >
+                  <div style={{ padding: '24px 0', color: 'var(--text-muted)', fontSize: '13px' }}>
                     Đang tải danh sách bài viết đã lưu...
                   </div>
                 ) : savedThreads.length === 0 ? (
                   <div
-                    className="surface-card"
-                    style={{ color: 'var(--text-secondary)', fontSize: '13.5px' }}
+                    style={{
+                      padding: '32px 0',
+                      color: 'var(--text-secondary)',
+                      fontSize: '13.5px',
+                    }}
                   >
                     Bạn chưa lưu bài viết nào.
                   </div>

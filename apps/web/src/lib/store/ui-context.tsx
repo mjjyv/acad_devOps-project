@@ -49,6 +49,14 @@ export function UIProvider({ children }: { children: ReactNode }) {
     const initial: ThemeMode = saved === 'light' ? 'light' : 'dark';
     setTheme(initial);
     document.documentElement.setAttribute('data-theme', initial);
+
+    const mobileQuery = window.matchMedia('(max-width: 768px)');
+    setSidebarOpen(!mobileQuery.matches);
+    const onViewportChange = (e: MediaQueryListEvent) => {
+      setSidebarOpen(!e.matches);
+    };
+    mobileQuery.addEventListener('change', onViewportChange);
+    return () => mobileQuery.removeEventListener('change', onViewportChange);
   }, []);
 
   const toggleTheme = useCallback(() => {

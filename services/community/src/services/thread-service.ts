@@ -2,7 +2,11 @@ import { randomBytes } from 'node:crypto';
 import type { CreateThreadInput, ThreadDetail, ThreadSummary } from '@acad/contracts';
 import type { ICommunityRepository, ThreadEntity } from '../repository/community-repository.js';
 import type { IVoteStorageEngine } from '../voting/lua-vote-engine.js';
-import { InsufficientSpacePermissionError, SpaceNotFoundError } from './space-service.js';
+import {
+  assertSpaceModeratorOrCreator,
+  assertSpaceParticipationAllowed,
+  SpaceNotFoundError,
+} from './space-service.js';
 import {
   assertSpaceMembershipIfPrivate,
   mapEntityToThreadDetail,
@@ -44,15 +48,6 @@ export class ThreadService {
       throw new SpaceNotFoundError('Không gian thảo luận để đăng bài không tồn tại');
     }
 
-    if (space.isPrivate) {
-      const membership = await this.repo.getMembership(space.id, authorId);
-      if (!membership) {
-        throw new InsufficientSpacePermissionError(
-          'Bạn phải là thành viên của không gian riêng tư này để đăng bài',
-        );
-      }
-    }
-
     const mediaUrls = input.mediaUrls ?? [];
     const threadType =
       input.threadType ?? (mediaUrls.length > 0 ? 'MEDIA' : input.linkUrl ? 'LINK' : 'TEXT');
@@ -61,6 +56,12 @@ export class ThreadService {
       (input.contentAst && typeof input.contentAst.text === 'string'
         ? input.contentAst.text
         : null);
+
+    await assertSpaceParticipationAllowed(this.repo, space, authorId, {
+      threadType,
+      flairId: input.flairId ?? null,
+      combinedText: `${input.title}\n${rawContent ?? ''}`,
+    });
 
     const slug = this.generateSeoSlug(input.title);
     const created = await this.repo.createThread({
@@ -187,5 +188,69 @@ export class ThreadService {
         });
       }),
     );
+  }
+
+  private async verifyThreadSpaceMod(
+    spaceId: string,
+    threadId: string,
+    actorId: string,
+    actorGlobalRole?: string,
+  ): Promise<ThreadEntity> {
+    const thread = await this.repo.findThreadById(threadId);
+    if (!thread || thread.spaceId !== spaceId) {
+      throw new ThreadNotFoundError();
+    }
+    await assertSpaceModeratorOrCreator(
+      this.repo,
+      spaceId,
+      actorId,
+      ['CREATOR', 'MODERATOR'],
+      actorGlobalRole,
+    );
+    return thread;
+  }
+
+  public async setThreadPinnedBySpaceMod(
+    spaceId: string,
+    threadId: string,
+    actorId: string,
+    isPinned: boolean,
+    actorGlobalRole?: string,
+  ): Promise<void> {
+    await this.verifyThreadSpaceMod(spaceId, threadId, actorId, actorGlobalRole);
+    await this.repo.setThreadPinned(threadId, isPinned);
+  }
+
+  public async setThreadLockedBySpaceMod(
+    spaceId: string,
+    threadId: string,
+    actorId: string,
+    isLocked: boolean,
+    actorGlobalRole?: string,
+  ): Promise<void> {
+    await this.verifyThreadSpaceMod(spaceId, threadId, actorId, actorGlobalRole);
+    await this.repo.setThreadLocked(threadId, isLocked);
+  }
+
+  public async deleteThreadBySpaceMod(
+    spaceId: string,
+    threadId: string,
+    actorId: string,
+    actorGlobalRole?: string,
+  ): Promise<void> {
+    const thread = await this.repo.findThreadById(threadId);
+    if (!thread || thread.spaceId !== spaceId) {
+      throw new ThreadNotFoundError();
+    }
+    if (thread.authorId !== actorId) {
+      await assertSpaceModeratorOrCreator(
+        this.repo,
+        spaceId,
+        actorId,
+        ['CREATOR', 'MODERATOR'],
+        actorGlobalRole,
+      );
+    }
+    await this.repo.deleteThread(threadId);
   }
 }

@@ -64,6 +64,13 @@ describe('Real PostgreSQL 16 + Redis 7 Integration Tests (Phase B1 Auth Foundati
 
     const claims = TokenManager.verifyAccessToken(adminToken, JWT_SECRET);
     expect(claims?.role).toBe('ADMIN');
+
+    const meCheck = await request(app)
+      .get('/api/v1/auth/me')
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(meCheck.status).toBe(200);
+    expect(meCheck.body.id).toBe(adminId);
+
     if (claims) {
       await request(app)
         .post('/api/v1/auth/logout')
@@ -71,11 +78,10 @@ describe('Real PostgreSQL 16 + Redis 7 Integration Tests (Phase B1 Auth Foundati
         .expect(200);
     }
 
-    const meCheck = await request(app)
+    const meAfterLogout = await request(app)
       .get('/api/v1/auth/me')
       .set('Authorization', `Bearer ${adminToken}`);
-    expect(meCheck.status).toBe(200);
-    expect(meCheck.body.id).toBe(adminId);
+    expect(meAfterLogout.status).toBe(401);
   });
 
   it('persists register -> user_sessions + Redis, verifies 30s Grace & Reuse Attack full revocation + pg_trgm search', async () => {

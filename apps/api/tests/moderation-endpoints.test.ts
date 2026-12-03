@@ -109,5 +109,21 @@ describe('@acad/api-gateway Reports, Admin RBAC & Audit Log Endpoints', () => {
     expect(logsRes.status).toBe(200);
     expect(logsRes.body.total).toBe(1);
     expect(logsRes.body.logs[0].action).toBe('REPORT_RESOLVE');
+
+    // Revoking/suspending member must immediately invalidate unexpired 15m Access Token
+    const memberMeBefore = await request(app)
+      .get('/api/v1/auth/me')
+      .set('Authorization', `Bearer ${memberToken}`);
+    expect(memberMeBefore.status).toBe(200);
+
+    const revokeRes = await request(app)
+      .post(`/api/v1/admin/users/${regMember.body.user.id}/revoke-sessions`)
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(revokeRes.status).toBe(200);
+
+    const memberMeAfterRevoke = await request(app)
+      .get('/api/v1/auth/me')
+      .set('Authorization', `Bearer ${memberToken}`);
+    expect(memberMeAfterRevoke.status).toBe(401);
   });
 });

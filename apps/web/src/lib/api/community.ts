@@ -1,4 +1,5 @@
 import type {
+  BanSpaceMemberInput,
   CommentTreeResponse,
   CreateFlairInput,
   CreateSpaceInput,
@@ -6,11 +7,15 @@ import type {
   FlatCommentItem,
   SortMode,
   Space,
+  SpaceBan,
   SpaceFlair,
+  SpaceJoinRequest,
+  SpaceMemberItem,
   ThreadDetail,
   ThreadListResponse,
   ThreadSummary,
   TimeRange,
+  UpdateSpaceInput,
   VoteDirection,
   VoteResult,
 } from '@acad/contracts';
@@ -56,11 +61,12 @@ export const CommunityApi = {
   async getSpaces(
     limit = 20,
     offset = 0,
-    filters?: { topic?: string; q?: string },
+    filters?: { topic?: string; q?: string; joined?: boolean },
   ): Promise<Space[]> {
     const params = new URLSearchParams({ limit: String(limit), offset: String(offset) });
     if (filters?.topic) params.set('topic', filters.topic);
     if (filters?.q) params.set('q', filters.q);
+    if (filters?.joined) params.set('joined', 'true');
     const data = await apiJson<{ spaces: Space[] }>(`/api/v1/spaces?${params.toString()}`);
     return Array.isArray(data.spaces) ? data.spaces : [];
   },
@@ -101,6 +107,127 @@ export const CommunityApi = {
       method: 'POST',
       body: JSON.stringify(input),
     });
+  },
+
+  async updateSpace(slug: string, input: UpdateSpaceInput): Promise<Space> {
+    return apiJson<Space>(`/api/v1/spaces/${encodeURIComponent(slug)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(input),
+    });
+  },
+
+  async getSpaceMembers(slug: string): Promise<SpaceMemberItem[]> {
+    const data = await apiJson<{ members: SpaceMemberItem[] }>(
+      `/api/v1/spaces/${encodeURIComponent(slug)}/members`,
+    );
+    return Array.isArray(data.members) ? data.members : [];
+  },
+
+  async setSpaceMemberRole(
+    slug: string,
+    userId: string,
+    role: 'MEMBER' | 'MODERATOR',
+  ): Promise<void> {
+    await apiJson(
+      `/api/v1/spaces/${encodeURIComponent(slug)}/members/${encodeURIComponent(userId)}/role`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify({ role }),
+      },
+    );
+  },
+
+  async transferSpaceOwnership(slug: string, newCreatorId: string): Promise<void> {
+    await apiJson(`/api/v1/spaces/${encodeURIComponent(slug)}/transfer-ownership`, {
+      method: 'POST',
+      body: JSON.stringify({ newCreatorId }),
+    });
+  },
+
+  async getSpaceBans(slug: string): Promise<SpaceBan[]> {
+    const data = await apiJson<{ bans: SpaceBan[] }>(
+      `/api/v1/spaces/${encodeURIComponent(slug)}/bans`,
+    );
+    return Array.isArray(data.bans) ? data.bans : [];
+  },
+
+  async banSpaceMember(slug: string, input: BanSpaceMemberInput): Promise<SpaceBan> {
+    const data = await apiJson<{ ban: SpaceBan }>(
+      `/api/v1/spaces/${encodeURIComponent(slug)}/bans`,
+      {
+        method: 'POST',
+        body: JSON.stringify(input),
+      },
+    );
+    return data.ban;
+  },
+
+  async unbanSpaceMember(slug: string, userId: string): Promise<void> {
+    await apiJson(`/api/v1/spaces/${encodeURIComponent(slug)}/bans/${encodeURIComponent(userId)}`, {
+      method: 'DELETE',
+    });
+  },
+
+  async requestJoinSpace(slug: string, answers: string[]): Promise<SpaceJoinRequest> {
+    const data = await apiJson<{ request: SpaceJoinRequest }>(
+      `/api/v1/spaces/${encodeURIComponent(slug)}/join-requests`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ answers }),
+      },
+    );
+    return data.request;
+  },
+
+  async getJoinRequests(slug: string): Promise<SpaceJoinRequest[]> {
+    const data = await apiJson<{ requests: SpaceJoinRequest[] }>(
+      `/api/v1/spaces/${encodeURIComponent(slug)}/join-requests`,
+    );
+    return Array.isArray(data.requests) ? data.requests : [];
+  },
+
+  async reviewJoinRequest(
+    slug: string,
+    requestId: string,
+    status: 'APPROVED' | 'REJECTED',
+  ): Promise<SpaceJoinRequest> {
+    const data = await apiJson<{ request: SpaceJoinRequest }>(
+      `/api/v1/spaces/${encodeURIComponent(slug)}/join-requests/${encodeURIComponent(requestId)}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify({ status }),
+      },
+    );
+    return data.request;
+  },
+
+  async pinSpaceThread(slug: string, threadId: string, value: boolean): Promise<void> {
+    await apiJson(
+      `/api/v1/spaces/${encodeURIComponent(slug)}/threads/${encodeURIComponent(threadId)}/pin`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify({ value }),
+      },
+    );
+  },
+
+  async lockSpaceThread(slug: string, threadId: string, value: boolean): Promise<void> {
+    await apiJson(
+      `/api/v1/spaces/${encodeURIComponent(slug)}/threads/${encodeURIComponent(threadId)}/lock`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify({ value }),
+      },
+    );
+  },
+
+  async deleteSpaceThread(slug: string, threadId: string): Promise<void> {
+    await apiJson(
+      `/api/v1/spaces/${encodeURIComponent(slug)}/threads/${encodeURIComponent(threadId)}`,
+      {
+        method: 'DELETE',
+      },
+    );
   },
 
   async searchSpaceThreads(slug: string, q: string, limit = 20): Promise<ThreadSummary[]> {

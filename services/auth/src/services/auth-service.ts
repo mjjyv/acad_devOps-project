@@ -242,6 +242,43 @@ export class AuthService {
     }));
   }
 
+  public async verifyAccessContext(
+    userId: string,
+    sessionId: string,
+  ): Promise<{ valid: true } | { valid: false; status: 401 | 403; title: string; detail: string }> {
+    if (sessionId) {
+      try {
+        const session = await this.sessionStore.getSession(userId, sessionId);
+        if (session?.isRevoked) {
+          return {
+            valid: false,
+            status: 401,
+            title: 'Session Revoked',
+            detail: 'Phiên đăng nhập đã bị thu hồi. Vui lòng đăng nhập lại.',
+          };
+        }
+      } catch {
+        // Fallback if Redis is temporarily unavailable
+      }
+    }
+
+    try {
+      const user = await this.userRepository.findById(userId);
+      if (user && (user.status === 'SUSPENDED' || user.status === 'DELETED')) {
+        return {
+          valid: false,
+          status: 403,
+          title: 'Account Suspended',
+          detail: 'Tài khoản đã bị tạm khóa hoặc vô hiệu hóa.',
+        };
+      }
+    } catch {
+      // Fallback on transient lookup error
+    }
+
+    return { valid: true };
+  }
+
   public async checkHealth(): Promise<{ postgres: boolean; redis: boolean }> {
     const [postgres, redis] = await Promise.all([
       this.userRepository.checkHealth(),

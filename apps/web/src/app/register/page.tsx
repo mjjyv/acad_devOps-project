@@ -4,7 +4,9 @@ import { HttpError } from '@acad/auth-client';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { type FormEvent, useEffect, useState } from 'react';
+import { PasswordInput } from '@/components/auth/password-input';
 import { AppShell } from '@/components/layout/app-shell';
+import { SynapseLogo } from '@/components/ui/icons';
 import { useAuth } from '@/lib/auth/auth-context';
 
 function extractAuthError(err: unknown): string {
@@ -49,23 +51,28 @@ export default function RegisterPage() {
   };
 
   return (
-    <AppShell hideRightRail>
+    <AppShell layoutMode="focused">
       <section
         className="surface-card"
         style={{
-          maxWidth: '460px',
-          margin: '24px auto',
-          padding: '24px',
+          maxWidth: '420px',
+          width: '100%',
+          margin: '32px auto',
+          padding: '32px 28px',
+          borderRadius: 'var(--radius-lg)',
           display: 'flex',
           flexDirection: 'column',
-          gap: '16px',
+          gap: '18px',
         }}
       >
-        <div>
-          <h1 style={{ fontSize: '20px', fontWeight: 700, color: 'var(--text-primary)' }}>
-            Tạo tài khoản SYNAPSE
-          </h1>
-          <p style={{ fontSize: '13px', color: 'var(--text-secondary)', marginTop: '4px' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <SynapseLogo size={26} />
+            <h1 style={{ fontSize: '21px', fontWeight: 800, color: 'var(--text-primary)' }}>
+              Tạo tài khoản SYNAPSE
+            </h1>
+          </div>
+          <p style={{ fontSize: '13px', color: 'var(--text-secondary)' }}>
             Tham gia thảo luận, bình chọn và kết nối thời gian thực cùng cộng đồng kỹ thuật.
           </p>
         </div>
@@ -76,7 +83,7 @@ export default function RegisterPage() {
         >
           <label style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
             <span style={{ fontSize: '12.5px', fontWeight: 600, color: 'var(--text-secondary)' }}>
-              Username
+              Username <span style={{ color: 'var(--color-danger)' }}>*</span>
             </span>
             <input
               name="username"
@@ -88,13 +95,13 @@ export default function RegisterPage() {
               value={username}
               onChange={(e) => setUsername(e.target.value)}
               placeholder="vd: alice_devops"
-              className="input-field"
+              className="reddit-pill-input"
             />
           </label>
 
           <label style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
             <span style={{ fontSize: '12.5px', fontWeight: 600, color: 'var(--text-secondary)' }}>
-              Email
+              Email <span style={{ color: 'var(--color-danger)' }}>*</span>
             </span>
             <input
               name="email"
@@ -104,24 +111,23 @@ export default function RegisterPage() {
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="alice@example.edu"
-              className="input-field"
+              className="reddit-pill-input"
             />
           </label>
 
-          <label style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+          <label
+            htmlFor="register-password-input"
+            style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}
+          >
             <span style={{ fontSize: '12.5px', fontWeight: 600, color: 'var(--text-secondary)' }}>
-              Mật khẩu (tối thiểu 8 ký tự)
+              Mật khẩu (tối thiểu 8 ký tự) <span style={{ color: 'var(--color-danger)' }}>*</span>
             </span>
-            <input
-              name="password"
-              type="password"
-              required
+            <PasswordInput
+              id="register-password-input"
+              value={password}
+              onChange={setPassword}
               minLength={8}
               autoComplete="new-password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="••••••••"
-              className="input-field"
             />
           </label>
 
@@ -144,7 +150,7 @@ export default function RegisterPage() {
             type="submit"
             disabled={submitting}
             className="btn-primary"
-            style={{ width: '100%', padding: '10px 16px', marginTop: '4px' }}
+            style={{ width: '100%', padding: '12px 18px', fontSize: '14px', marginTop: '4px' }}
           >
             {submitting ? 'Đang khởi tạo tài khoản...' : 'Đăng ký ngay'}
           </button>

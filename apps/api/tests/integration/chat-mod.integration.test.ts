@@ -157,6 +157,56 @@ describe('Real PostgreSQL 16 + Redis 7 Integration Tests (Phase B4 Chat & Phase 
     expect(imgMsgRes.status).toBe(201);
     expect(imgMsgRes.body.message.attachments).toHaveLength(1);
 
+    // Verify chronological ASC message ordering (Fix-01): initial -> imgMsg
+    await request(app)
+      .post(`/api/v1/chat/channels/${channelId}/messages`)
+      .set('Authorization', `Bearer ${tokenB}`)
+      .send({ content: 'Second chronological message' });
+
+    const reloadedMsgs = await request(app)
+      .get(`/api/v1/chat/channels/${channelId}/messages`)
+      .set('Authorization', `Bearer ${tokenB}`);
+    expect(reloadedMsgs.status).toBe(200);
+    expect(reloadedMsgs.body.messages.length).toBe(3);
+    expect(reloadedMsgs.body.messages[0].content).toBe('Hello from Integration Test');
+    expect(reloadedMsgs.body.messages[2].content).toBe('Second chronological message');
+
+    // Fix-02: Group consent invites on real PostgreSQL
+    const regC = await request(app)
+      .post('/api/v1/auth/register')
+      .send({
+        username: `chat_c_${suffix}`,
+        email: `chat_c_${suffix}@acad.vn`,
+        password: 'Password123!',
+      });
+    expect(regC.status).toBe(201);
+    const idC = regC.body.user.id as string;
+    const tokenC = regC.body.tokens.accessToken as string;
+    createdUserIds.push(idC);
+
+    const grpRes = await request(app)
+      .post('/api/v1/chat/channels/group')
+      .set('Authorization', `Bearer ${tokenA}`)
+      .send({ name: `Consent Group ${suffix}`, memberIds: [idB, idC] });
+    expect(grpRes.status).toBe(201);
+    const grpId = grpRes.body.channel.id as string;
+    createdChannelIds.push(grpId);
+    expect(grpRes.body.channel.membersCount).toBe(1);
+    expect(grpRes.body.channel.pendingInvitesCount).toBe(2);
+
+    const cInvites = await request(app)
+      .get('/api/v1/chat/group-invites?direction=incoming')
+      .set('Authorization', `Bearer ${tokenC}`);
+    expect(cInvites.status).toBe(200);
+    expect(cInvites.body.invites).toHaveLength(1);
+
+    const cAccept = await request(app)
+      .patch(`/api/v1/chat/group-invites/${cInvites.body.invites[0].id as string}`)
+      .set('Authorization', `Bearer ${tokenC}`)
+      .send({ status: 'ACCEPTED' });
+    expect(cAccept.status).toBe(200);
+    expect(cAccept.body.channel.membersCount).toBe(2);
+
     // 2. Moderation report + 409 anti-spam + Admin Resolve + Suspend User B revoking Postgres + Redis sessions
     const fakeThreadTarget = '00000000-0000-4000-8000-000000000777';
     const repRes = await request(app)

@@ -20,6 +20,7 @@ import {
   FlagIcon,
   LockIcon,
   PinIcon,
+  ShareIcon,
   TrashIcon,
 } from '@/components/ui/icons';
 import { MarkdownContent } from '@/components/ui/markdown-content';
@@ -185,21 +186,34 @@ export default function ThreadDetailPage() {
     }
   };
 
+  const handleShareThread = async () => {
+    if (typeof window === 'undefined' || !thread) return;
+    try {
+      await navigator.clipboard.writeText(`${window.location.origin}/threads/${thread.id}`);
+      showToast('Đã sao chép liên kết bài viết', 'success');
+    } catch {
+      showToast('Không thể sao chép liên kết', 'info');
+    }
+  };
+
+  const estimatedReadMinutes = thread
+    ? Math.max(1, Math.ceil((thread.contentText?.trim().length ?? 0) / 900))
+    : 1;
+
   return (
-    <AppShell>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+    <AppShell layoutMode="reader">
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
         {loading && (
-          <div className="surface-card" style={{ color: 'var(--text-muted)', fontSize: '13.5px' }}>
+          <div style={{ padding: '48px 0', color: 'var(--text-muted)', fontSize: '14px' }}>
             Đang tải nội dung bài viết và cây bình luận...
           </div>
         )}
 
         {!loading && errorMsg && (
           <section
-            className="surface-card"
             role="alert"
             style={{
-              padding: '28px 20px',
+              padding: '44px 20px',
               textAlign: 'center',
               display: 'flex',
               flexDirection: 'column',
@@ -208,7 +222,7 @@ export default function ThreadDetailPage() {
             }}
           >
             <h1 style={{ fontSize: '18px', fontWeight: 700 }}>Không thể mở bài viết</h1>
-            <p style={{ fontSize: '13px', color: 'var(--text-secondary)' }}>{errorMsg}</p>
+            <p style={{ fontSize: '13.5px', color: 'var(--text-secondary)' }}>{errorMsg}</p>
             <Link href="/" className="btn-primary" style={{ textDecoration: 'none' }}>
               Quay về trang chủ
             </Link>
@@ -217,47 +231,46 @@ export default function ThreadDetailPage() {
 
         {!loading && thread && (
           <>
-            {/* Thread Full Card */}
+            {/* Editorial Borderless Reader Canvas */}
             <article
               data-testid="thread-detail-card"
-              className="surface-card"
-              style={{ padding: '20px', display: 'flex', flexDirection: 'column', gap: '12px' }}
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '16px',
+                paddingTop: '4px',
+              }}
             >
+              {/* Breadcrumb & Tags */}
               <div
                 style={{
                   display: 'flex',
                   alignItems: 'center',
                   flexWrap: 'wrap',
                   gap: '8px',
-                  fontSize: '12.5px',
-                  color: 'var(--text-secondary)',
+                  fontSize: '13px',
+                  color: 'var(--text-muted)',
                 }}
               >
                 <Link
                   href={`/s/${thread.spaceSlug}`}
-                  style={{ fontWeight: 700, color: 'var(--color-brand)', textDecoration: 'none' }}
+                  style={{
+                    fontWeight: 600,
+                    color: 'var(--text-secondary)',
+                    textDecoration: 'none',
+                  }}
                 >
-                  s/{thread.spaceSlug}
+                  ← s/{thread.spaceSlug}
                 </Link>
-                <span>•</span>
-                <Link
-                  href={`/u/${thread.authorUsername}`}
-                  style={{ color: 'var(--text-secondary)', textDecoration: 'none' }}
-                >
-                  u/{thread.authorUsername}
-                </Link>
-                <span>•</span>
-                <span>{new Date(thread.createdAt).toLocaleString()}</span>
                 {thread.flair && (
                   <span
                     style={{
-                      padding: '2px 8px',
+                      padding: '2px 9px',
                       borderRadius: 'var(--radius-full)',
                       fontSize: '11px',
                       fontWeight: 600,
                       color: thread.flair.colorHex,
                       backgroundColor: thread.flair.backgroundHex,
-                      border: '1px solid var(--border-subtle)',
                     }}
                   >
                     {thread.flair.name}
@@ -269,9 +282,9 @@ export default function ThreadDetailPage() {
                       padding: '2px 8px',
                       borderRadius: 'var(--radius-full)',
                       fontSize: '11px',
-                      fontWeight: 700,
-                      backgroundColor: 'var(--bg-pill)',
-                      color: 'var(--color-brand)',
+                      fontWeight: 600,
+                      backgroundColor: 'var(--color-brand-tint)',
+                      color: 'var(--color-brand-secondary)',
                     }}
                   >
                     Đã ghim
@@ -283,7 +296,7 @@ export default function ThreadDetailPage() {
                       padding: '2px 8px',
                       borderRadius: 'var(--radius-full)',
                       fontSize: '11px',
-                      fontWeight: 700,
+                      fontWeight: 600,
                       backgroundColor: 'var(--bg-pill)',
                       color: 'var(--color-warning)',
                       display: 'inline-flex',
@@ -297,32 +310,86 @@ export default function ThreadDetailPage() {
                 )}
               </div>
 
+              {/* Hero Article Title */}
               <h1
                 style={{
-                  fontSize: '22px',
+                  fontSize: 'clamp(24px, 3vw, 31px)',
                   fontWeight: 800,
-                  lineHeight: 1.35,
+                  lineHeight: 1.24,
+                  letterSpacing: '-0.025em',
                   color: 'var(--text-primary)',
                 }}
               >
                 {thread.title}
               </h1>
 
+              {/* Author Row (Substack / Medium style) */}
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '10px',
+                  paddingBottom: '6px',
+                }}
+              >
+                <Link
+                  href={`/u/${thread.authorUsername}`}
+                  style={{
+                    width: '36px',
+                    height: '36px',
+                    borderRadius: '50%',
+                    backgroundColor: 'var(--color-brand-tint)',
+                    color: 'var(--color-brand-secondary)',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    fontSize: '14px',
+                    fontWeight: 700,
+                    textDecoration: 'none',
+                    flexShrink: 0,
+                  }}
+                >
+                  {thread.authorUsername.slice(0, 1).toUpperCase()}
+                </Link>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '1px' }}>
+                  <Link
+                    href={`/u/${thread.authorUsername}`}
+                    style={{
+                      fontSize: '14px',
+                      fontWeight: 600,
+                      color: 'var(--text-primary)',
+                      textDecoration: 'none',
+                    }}
+                  >
+                    u/{thread.authorUsername}
+                  </Link>
+                  <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
+                    {new Date(thread.createdAt).toLocaleString()} · ~{estimatedReadMinutes} phút đọc
+                  </div>
+                </div>
+              </div>
+
               {thread.linkUrl && (
                 <a
                   href={thread.linkUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  style={{
-                    fontSize: '13px',
-                    color: 'var(--color-brand)',
-                    wordBreak: 'break-all',
-                    padding: '8px 12px',
-                    borderRadius: 'var(--radius-md)',
-                    backgroundColor: 'var(--bg-subtle)',
-                  }}
+                  className="feed-link-quote-card"
                 >
-                  {thread.linkUrl}
+                  <span
+                    style={{
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      whiteSpace: 'nowrap',
+                      color: 'var(--text-primary)',
+                      fontWeight: 500,
+                    }}
+                  >
+                    {thread.linkUrl}
+                  </span>
+                  <span style={{ flexShrink: 0, fontSize: '12px', color: 'var(--color-brand)' }}>
+                    Mở liên kết ↗
+                  </span>
                 </a>
               )}
 
@@ -333,6 +400,7 @@ export default function ThreadDetailPage() {
                     gridTemplateColumns:
                       thread.mediaUrls.length > 1 ? 'repeat(auto-fit, minmax(240px, 1fr))' : '1fr',
                     gap: '10px',
+                    margin: '4px 0',
                   }}
                 >
                   {thread.mediaUrls.map((url) => (
@@ -343,11 +411,11 @@ export default function ThreadDetailPage() {
                       alt={thread.title}
                       style={{
                         width: '100%',
-                        maxHeight: '520px',
+                        maxHeight: '540px',
                         objectFit: 'contain',
                         backgroundColor: 'var(--bg-subtle)',
                         borderRadius: 'var(--radius-md)',
-                        border: '1px solid var(--border-subtle)',
+                        border: '1px solid var(--border-divider)',
                       }}
                     />
                   ))}
@@ -356,51 +424,46 @@ export default function ThreadDetailPage() {
 
               {thread.contentText && <MarkdownContent content={thread.contentText} />}
 
-              {/* Actions */}
+              {/* Monochrome Reader Action Strip */}
               <div
                 style={{
                   display: 'flex',
                   alignItems: 'center',
                   flexWrap: 'wrap',
-                  gap: '10px',
+                  gap: '8px',
                   borderTop: '1px solid var(--border-divider)',
-                  paddingTop: '12px',
+                  borderBottom: '1px solid var(--border-divider)',
+                  padding: '10px 0',
+                  marginTop: '6px',
                 }}
               >
-                <div
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '4px',
-                    backgroundColor: 'var(--bg-pill)',
-                    borderRadius: 'var(--radius-full)',
-                    padding: '2px 8px',
-                  }}
-                >
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '2px' }}>
                   <button
                     type="button"
                     disabled={busyVote}
                     onClick={() => handleVoteThread(1)}
                     aria-label="Upvote bài viết"
+                    className="btn-action"
                     style={{
-                      background: 'transparent',
-                      border: 'none',
-                      cursor: 'pointer',
-                      padding: '4px',
-                      color:
-                        thread.userVote === 1 ? 'var(--color-upvote)' : 'var(--text-secondary)',
-                      display: 'inline-flex',
+                      padding: '5px 7px',
+                      color: thread.userVote === 1 ? 'var(--color-upvote)' : 'var(--text-muted)',
                     }}
                   >
-                    <ArrowUpIcon size={16} />
+                    <ArrowUpIcon size={17} />
                   </button>
                   <span
                     data-testid="detail-thread-score"
                     style={{
                       fontSize: '13.5px',
                       fontWeight: 700,
-                      minWidth: '22px',
+                      minWidth: '20px',
                       textAlign: 'center',
+                      color:
+                        thread.userVote === 1
+                          ? 'var(--color-upvote)'
+                          : thread.userVote === -1
+                            ? 'var(--color-downvote)'
+                            : 'var(--text-primary)',
                     }}
                   >
                     {thread.netScore}
@@ -410,49 +473,44 @@ export default function ThreadDetailPage() {
                     disabled={busyVote}
                     onClick={() => handleVoteThread(-1)}
                     aria-label="Downvote bài viết"
+                    className="btn-action"
                     style={{
-                      background: 'transparent',
-                      border: 'none',
-                      cursor: 'pointer',
-                      padding: '4px',
-                      color:
-                        thread.userVote === -1 ? 'var(--color-downvote)' : 'var(--text-secondary)',
-                      display: 'inline-flex',
+                      padding: '5px 7px',
+                      color: thread.userVote === -1 ? 'var(--color-downvote)' : 'var(--text-muted)',
                     }}
                   >
-                    <ArrowDownIcon size={16} />
+                    <ArrowDownIcon size={17} />
                   </button>
                 </div>
 
                 <div
                   data-testid="detail-comment-count"
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                    padding: '5px 12px',
-                    borderRadius: 'var(--radius-full)',
-                    backgroundColor: 'var(--bg-pill)',
-                    color: 'var(--text-secondary)',
-                    fontSize: '12.5px',
-                  }}
+                  className="btn-action"
+                  style={{ cursor: 'default', color: 'var(--text-secondary)' }}
                 >
-                  <CommentIcon size={14} />
+                  <CommentIcon size={15} />
                   <span>{totalActiveComments} bình luận</span>
                 </div>
 
                 <button
                   type="button"
                   onClick={handleToggleSave}
-                  className="btn-ghost"
+                  className="btn-action"
                   style={{
-                    padding: '5px 12px',
-                    fontSize: '12.5px',
-                    color: thread.isSaved ? 'var(--color-brand)' : 'var(--text-secondary)',
+                    color: thread.isSaved ? 'var(--color-brand-secondary)' : 'var(--text-muted)',
                   }}
                 >
-                  <BookmarkIcon size={14} />
+                  <BookmarkIcon size={15} />
                   <span>{thread.isSaved ? 'Đã lưu' : 'Lưu bài'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => void handleShareThread()}
+                  className="btn-action"
+                >
+                  <ShareIcon size={15} />
+                  <span>Chia sẻ</span>
                 </button>
 
                 <button
@@ -463,10 +521,10 @@ export default function ThreadDetailPage() {
                       'Đăng nhập để báo cáo bài viết',
                     )
                   }
-                  className="btn-ghost"
-                  style={{ padding: '5px 12px', fontSize: '12.5px' }}
+                  className="btn-action"
+                  style={{ marginLeft: 'auto' }}
                 >
-                  <FlagIcon size={14} />
+                  <FlagIcon size={15} />
                   <span>Báo cáo</span>
                 </button>
               </div>
@@ -479,15 +537,16 @@ export default function ThreadDetailPage() {
                     flexWrap: 'wrap',
                     alignItems: 'center',
                     gap: '8px',
-                    paddingTop: '10px',
-                    borderTop: '1px solid var(--border-divider)',
+                    padding: '10px 14px',
+                    borderRadius: 'var(--radius-md)',
+                    backgroundColor: 'var(--bg-subtle)',
                   }}
                 >
                   <span
                     style={{
                       fontSize: '12px',
                       fontWeight: 700,
-                      color: 'var(--color-brand)',
+                      color: 'var(--color-brand-secondary)',
                       marginRight: '4px',
                     }}
                   >
@@ -498,12 +557,12 @@ export default function ThreadDetailPage() {
                     disabled={modBusy}
                     data-testid="mod-pin-thread-btn"
                     onClick={handleTogglePin}
-                    className="btn-ghost"
+                    className="btn-action"
                     style={{
-                      padding: '4px 10px',
                       fontSize: '12px',
-                      border: '1px solid var(--border-subtle)',
-                      color: thread.isPinned ? 'var(--color-brand)' : 'var(--text-secondary)',
+                      color: thread.isPinned
+                        ? 'var(--color-brand-secondary)'
+                        : 'var(--text-secondary)',
                     }}
                   >
                     <PinIcon size={13} />
@@ -515,11 +574,9 @@ export default function ThreadDetailPage() {
                     disabled={modBusy}
                     data-testid="mod-lock-thread-btn"
                     onClick={handleToggleLock}
-                    className="btn-ghost"
+                    className="btn-action"
                     style={{
-                      padding: '4px 10px',
                       fontSize: '12px',
-                      border: '1px solid var(--border-subtle)',
                       color: thread.isLocked ? 'var(--color-warning)' : 'var(--text-secondary)',
                     }}
                   >
@@ -539,7 +596,6 @@ export default function ThreadDetailPage() {
                           padding: '4px 10px',
                           fontSize: '12px',
                           backgroundColor: 'var(--color-danger)',
-                          borderColor: 'var(--color-danger)',
                         }}
                       >
                         Xác nhận xóa bài
@@ -560,11 +616,9 @@ export default function ThreadDetailPage() {
                       disabled={modBusy}
                       data-testid="mod-delete-thread-btn"
                       onClick={() => setConfirmDeleteThread(true)}
-                      className="btn-ghost"
+                      className="btn-action"
                       style={{
-                        padding: '4px 10px',
                         fontSize: '12px',
-                        border: '1px solid var(--border-subtle)',
                         color: 'var(--color-danger)',
                       }}
                     >
@@ -576,14 +630,16 @@ export default function ThreadDetailPage() {
               )}
             </article>
 
-            {/* Root Comment Composer */}
+            {/* Root Comment Composer — Minimalist Borderless Section */}
             {thread.isLocked ? (
               <div
-                className="surface-card"
                 style={{
                   display: 'flex',
                   alignItems: 'center',
                   gap: '8px',
+                  padding: '12px 14px',
+                  borderRadius: 'var(--radius-md)',
+                  backgroundColor: 'var(--bg-subtle)',
                   color: 'var(--color-warning)',
                   fontSize: '13.5px',
                 }}
@@ -594,12 +650,11 @@ export default function ThreadDetailPage() {
             ) : (
               <form
                 onSubmit={handleCreateRootComment}
-                className="surface-card"
-                style={{ display: 'flex', flexDirection: 'column', gap: '10px', padding: '16px' }}
+                style={{ display: 'flex', flexDirection: 'column', gap: '10px', paddingTop: '4px' }}
               >
-                <label style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                  <span style={{ fontSize: '13px', fontWeight: 700, color: 'var(--text-primary)' }}>
-                    Thảo luận ({totalActiveComments} bình luận)
+                <label style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                  <span style={{ fontSize: '15px', fontWeight: 700, color: 'var(--text-primary)' }}>
+                    Thảo luận ({totalActiveComments})
                   </span>
                   <textarea
                     name="rootComment"
@@ -607,8 +662,9 @@ export default function ThreadDetailPage() {
                     rows={3}
                     value={commentText}
                     onChange={(e) => setCommentText(e.target.value)}
-                    placeholder="Viết bình luận đóng góp của bạn..."
-                    className="input-field"
+                    placeholder="Chia sẻ góc nhìn hoặc góp ý của bạn..."
+                    className="reddit-pill-input"
+                    style={{ resize: 'vertical' }}
                   />
                 </label>
                 <div style={{ display: 'flex', justifyContent: 'flex-end' }}>

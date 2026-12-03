@@ -45,7 +45,7 @@ export function UserMenuDropdown({ onOpenSessionsModal }: UserMenuDropdownProps)
         >
           {user.username.slice(0, 1).toUpperCase()}
         </span>
-        <span style={{ color: 'var(--text-primary)', fontWeight: 600 }}>{user.username}</span>
+        <span className="header-user-name">{user.username}</span>
       </button>
 
       {open && (

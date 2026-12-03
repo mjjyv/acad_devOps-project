@@ -3,6 +3,7 @@ export { type SseClient, SseManager } from './realtime/sse-manager.js';
 export {
   type ChatChannelEntity,
   ChatDatabaseError,
+  type ChatGroupInviteEntity,
   type ChatMemberEntity,
   type ChatMessageEntity,
   type ChatRequestEntity,
@@ -15,11 +16,14 @@ export { PostgresChatRepository } from './repository/postgres-chat-repository.js
 export {
   CannotChatWithSelfError,
   CannotCreateSoloGroupError,
+  CannotLeaveDirectChannelError,
   ChatChannelNotFoundError,
   ChatRequestNotFoundError,
   ChatService,
   DuplicateChatRequestError,
+  GroupInviteNotFoundError,
   NotChannelMemberError,
+  NotGroupAdminError,
   ParentMessageNotFoundError,
   RecipientNotFoundError,
   UserBlockedError,

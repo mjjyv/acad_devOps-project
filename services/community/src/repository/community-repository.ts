@@ -27,6 +27,10 @@ export class CommunityDatabaseError extends Error {
 }
 
 export type SpaceMembershipRoleDb = 'MEMBER' | 'MODERATOR' | 'CREATOR';
+export type SpaceVisibilityModeDb = 'PUBLIC' | 'RESTRICTED' | 'PRIVATE';
+export type SpaceStatusDb = 'ACTIVE' | 'ARCHIVED';
+export type SpaceBanTypeDb = 'BANNED' | 'MUTED';
+export type SpaceJoinRequestStatusDb = 'PENDING' | 'APPROVED' | 'REJECTED';
 
 export interface SpaceEntity {
   id: string;
@@ -38,9 +42,59 @@ export interface SpaceEntity {
   bannerUrl: string | null;
   rules: Array<{ title: string; description: string }>;
   isPrivate: boolean;
+  visibilityMode?: SpaceVisibilityModeDb | undefined;
+  status?: SpaceStatusDb | undefined;
+  requireFlair?: boolean | undefined;
+  allowedThreadTypes?: Array<'TEXT' | 'LINK' | 'MEDIA'> | undefined;
+  minKarmaToPost?: number | undefined;
+  minAccountAgeDaysToPost?: number | undefined;
+  bannedKeywords?: string[] | undefined;
+  joinQuestions?: string[] | undefined;
   creatorId: string;
   memberCount: number;
   threadCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface UserGateInfoEntity {
+  id: string;
+  username: string;
+  avatarUrl: string | null;
+  role: string;
+  karmaScore: number;
+  createdAt: string;
+}
+
+export interface SpaceMemberItemEntity {
+  userId: string;
+  username: string;
+  avatarUrl: string | null;
+  role: SpaceMembershipRoleDb;
+  joinedAt: string;
+}
+
+export interface SpaceBanEntity {
+  id: string;
+  spaceId: string;
+  userId: string;
+  username: string;
+  banType: SpaceBanTypeDb;
+  reason: string;
+  expiresAt: string | null;
+  bannedBy: string;
+  createdAt: string;
+}
+
+export interface SpaceJoinRequestEntity {
+  id: string;
+  spaceId: string;
+  userId: string;
+  username: string;
+  avatarUrl: string | null;
+  answers: string[];
+  status: SpaceJoinRequestStatusDb;
+  reviewedBy: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -151,7 +205,7 @@ export interface CreateFlairRepoData {
 export interface ICommunityRepository {
   readonly handlesCountersViaDbTriggers?: boolean | undefined;
 
-  // Spaces
+  // Spaces & Governance
   createSpace(data: {
     name: string;
     slug: string;
@@ -162,7 +216,30 @@ export interface ICommunityRepository {
     rules?: Array<{ title: string; description: string }>;
     creatorId: string;
     isPrivate?: boolean;
+    visibilityMode?: SpaceVisibilityModeDb;
   }): Promise<SpaceEntity>;
+  updateSpace(
+    spaceId: string,
+    data: {
+      name?: string | undefined;
+      topic?: string | undefined;
+      description?: string | null | undefined;
+      iconUrl?: string | null | undefined;
+      bannerUrl?: string | null | undefined;
+      rules?: Array<{ title: string; description: string }> | undefined;
+      isPrivate?: boolean | undefined;
+      visibilityMode?: SpaceVisibilityModeDb | undefined;
+      status?: SpaceStatusDb | undefined;
+      requireFlair?: boolean | undefined;
+      allowedThreadTypes?: Array<'TEXT' | 'LINK' | 'MEDIA'> | undefined;
+      minKarmaToPost?: number | undefined;
+      minAccountAgeDaysToPost?: number | undefined;
+      bannedKeywords?: string[] | undefined;
+      joinQuestions?: string[] | undefined;
+    },
+  ): Promise<SpaceEntity | null>;
+  countUserCreatedSpaces(userId: string): Promise<number>;
+  getUserGateInfo(userId: string): Promise<UserGateInfoEntity | null>;
   findSpaceBySlug(slug: string): Promise<SpaceEntity | null>;
   findSpaceById(id: string): Promise<SpaceEntity | null>;
   listSpaces(options?: {
@@ -170,11 +247,52 @@ export interface ICommunityRepository {
     offset?: number;
     topic?: string;
     q?: string;
+    joinedUserId?: string;
   }): Promise<SpaceEntity[]>;
   listSpaceTopics(): Promise<SpaceTopicStats[]>;
   joinSpace(spaceId: string, userId: string, role?: SpaceMembershipRoleDb): Promise<void>;
   leaveSpace(spaceId: string, userId: string): Promise<void>;
   getMembership(spaceId: string, userId: string): Promise<SpaceMembershipEntity | null>;
+  listSpaceMembers(
+    spaceId: string,
+    limit?: number,
+    offset?: number,
+  ): Promise<SpaceMemberItemEntity[]>;
+  updateMembershipRole(
+    spaceId: string,
+    userId: string,
+    role: 'MEMBER' | 'MODERATOR',
+  ): Promise<SpaceMembershipEntity | null>;
+  transferOwnership(spaceId: string, oldCreatorId: string, newCreatorId: string): Promise<void>;
+
+  // Space Bans & Join Requests
+  upsertSpaceBan(data: {
+    spaceId: string;
+    userId: string;
+    banType: SpaceBanTypeDb;
+    reason: string;
+    expiresAt: string | null;
+    bannedBy: string;
+  }): Promise<SpaceBanEntity>;
+  removeSpaceBan(spaceId: string, userId: string): Promise<boolean>;
+  getActiveSpaceBan(spaceId: string, userId: string): Promise<SpaceBanEntity | null>;
+  listSpaceBans(spaceId: string): Promise<SpaceBanEntity[]>;
+  createJoinRequest(data: {
+    spaceId: string;
+    userId: string;
+    answers: string[];
+  }): Promise<SpaceJoinRequestEntity>;
+  getPendingJoinRequest(spaceId: string, userId: string): Promise<SpaceJoinRequestEntity | null>;
+  findJoinRequestById(requestId: string): Promise<SpaceJoinRequestEntity | null>;
+  listJoinRequests(
+    spaceId: string,
+    status?: SpaceJoinRequestStatusDb,
+  ): Promise<SpaceJoinRequestEntity[]>;
+  reviewJoinRequest(
+    requestId: string,
+    status: 'APPROVED' | 'REJECTED',
+    reviewedBy: string,
+  ): Promise<SpaceJoinRequestEntity | null>;
 
   // Flairs
   createFlair(spaceId: string, data: CreateFlairRepoData): Promise<SpaceFlairEntity>;
@@ -194,6 +312,9 @@ export interface ICommunityRepository {
   }): Promise<ThreadEntity>;
   findThreadById(id: string): Promise<ThreadEntity | null>;
   findThreadBySlug(slug: string): Promise<ThreadEntity | null>;
+  setThreadPinned(threadId: string, isPinned: boolean): Promise<boolean>;
+  setThreadLocked(threadId: string, isLocked: boolean): Promise<boolean>;
+  deleteThread(threadId: string): Promise<boolean>;
   listThreadsBySpace(
     spaceId: string,
     options?: {

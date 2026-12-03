@@ -28,7 +28,14 @@ export function CommentTree({ items, isThreadLocked, onRefresh, onOpenReport }: 
 
   if (items.length === 0) {
     return (
-      <div className="surface-card" style={{ color: 'var(--text-secondary)', fontSize: '13.5px' }}>
+      <div
+        style={{
+          padding: '28px 0',
+          borderTop: '1px solid var(--border-divider)',
+          color: 'var(--text-muted)',
+          fontSize: '13.5px',
+        }}
+      >
         Chưa có bình luận nào. Hãy là người đầu tiên chia sẻ góc nhìn!
       </div>
     );
@@ -47,8 +54,13 @@ export function CommentTree({ items, isThreadLocked, onRefresh, onOpenReport }: 
   return (
     <div
       data-testid="comment-tree-container"
-      className="surface-card"
-      style={{ display: 'flex', flexDirection: 'column', gap: '4px', padding: '14px 16px' }}
+      style={{
+        display: 'flex',
+        flexDirection: 'column',
+        gap: '10px',
+        borderTop: '1px solid var(--border-divider)',
+        paddingTop: '16px',
+      }}
     >
       {visibleItems.map((comment) => (
         <CommentNode
